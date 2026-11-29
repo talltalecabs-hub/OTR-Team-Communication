@@ -1564,6 +1564,11 @@ def simplified_inventory_creation_checks(page,backend):
     assert page.input_value('#addPlatform')=='F30'
     assert page.input_value('#addItemName')==page.input_value('#addInitials')==page.input_value('#addCondition')==''
     assert len(backend.writes)==before_writes
+    page.locator('#inventoryAdd .back').click();page.wait_for_selector('#binDetail.active')
+    assert page.evaluate('currentInventoryBin.bin_code')=='F30-001'
+    page.locator('#binManagementControls summary').click()
+    page.get_by_role('button',name='Add Part to This Bin',exact=True).click()
+    page.wait_for_selector('#inventoryAdd.active')
     page.fill('#addItemName','Direct form test fan');page.fill('#addQty','2')
     page.select_option('#addCondition','Mixed');page.fill('#addInitials','qa')
     page.evaluate('addInventoryItem()');page.wait_for_selector('#inventoryIntakeReview.active')

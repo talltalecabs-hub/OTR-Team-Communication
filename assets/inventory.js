@@ -10,6 +10,7 @@ let inventoryPatchPending=false;
 let inventoryAddPending=false;
 let inventoryLegacyPending=null;
 let inventoryAddBinId=null;
+let inventoryAddReturnByBack=false;
 let inventoryLastAddedBinId=null;
 let inventoryNotesPending=false;
 let inventoryDetailRenderId=0;
@@ -496,7 +497,7 @@ async function openAddInventoryInBin(key=currentInventoryBin?.id){
   if(!inventoryBinsReady||!inventoryCartsReady)await Promise.all([loadInventoryBins(),loadInventoryCarts()]);
   const bin=findInventoryBin(key);
   if(!bin||bin.status==="Archived"){alert("This bin is no longer available. Open an active bin before adding a part.");return;}
-  return openLegacyAddInventory({binId:bin.id});
+  return openLegacyAddInventory({binId:bin.id,returnByBack:document.querySelector(".screen.active")?.id==="binDetail"&&currentInventoryBin?.id===bin.id});
 }
 function addAnotherInventoryPart(){
   const bin=findInventoryBin(inventoryLastAddedBinId);
@@ -505,8 +506,8 @@ function addAnotherInventoryPart(){
 async function cancelInventoryAddition(){
   const bin=findInventoryBin(inventoryAddBinId);
   if(bin&&bin.status!=="Archived"){
-    await openBinDetail(bin.id,"none");
-    portalBack("binDetail");
+    if(inventoryAddReturnByBack)portalBack("binDetail");
+    else return openBinDetail(bin.id,"replace");
   }else portalBack("inventoryManagement");
 }
 async function openLegacyAddInventory(options={}){
@@ -514,6 +515,7 @@ async function openLegacyAddInventory(options={}){
   const bin=options.binId?findInventoryBin(options.binId):null;
   if(options.binId&&(!bin||bin.status==="Archived")){alert("This bin is no longer available.");return;}
   inventoryAddBinId=bin?.id||null;
+  inventoryAddReturnByBack=Boolean(options.returnByBack);
   ["addItemName","addCategory","addPartNumber","addAssignedVehicle","addNotes"].forEach(id=>{const el=document.getElementById(id);if(el)el.value="";});
   document.getElementById("addQty").value=1;
   document.getElementById("addCondition").value="";
