@@ -730,6 +730,12 @@ def v2_auth_checks(page,backend):
     # Old protected history entries cannot render after sign-out.
     page.evaluate("renderPortalScreen('adminAssistant')");page.wait_for_selector('#signIn.active')
     assert not page.locator('#adminAssistant.active').count()
+    # Retired workspace history remains protected without pushing an extra login entry.
+    depth=page.evaluate('portalHistoryDepth')
+    page.evaluate("renderPortalScreen('inventoryWorkspace')");page.wait_for_selector('#signIn.active')
+    assert page.evaluate('portalHistoryDepth')==depth
+    sign_in(page,'staff');page.wait_for_selector('#inventoryAdd.active')
+    page.evaluate('signOutPortal()');page.wait_for_function('!portalAuth.busy')
     # First-login setup survives refresh and cannot be bypassed with direct writes.
     backend.auth_password_required.add('admin')
     page.evaluate("openAdminAssistant()")
