@@ -95,15 +95,9 @@ async function workspaceReload(){
     workspace.ready=true;workspaceRenderBoard();workspaceStatus();
   }catch(error){workspace.ready=false;workspaceStatus(error.message);}
 }
-async function openInventoryWorkspace(options={}){
-  showScreen('inventoryWorkspace');workspaceSetup();
-  document.getElementById('workspaceInitials').value='';
-  await Promise.all([workspaceReload(),loadInventory()]);
-  if(workspace.selected&&workspaceActive())workspaceRenderInspector();
-  if(!workspace.viewPositioned&&workspace.rows.size){workspaceFindCards();workspace.viewPositioned=true;}
-  if(!workspace.poll)workspace.poll=setInterval(()=>{if(workspaceActive()&&!document.hidden)workspaceReload();},5000);
-  if(options.newCard)workspaceStatus('Enter initials, then choose New Card or Add Photos. You can fill in everything else later.');
-  document.getElementById('workspaceInitials').focus();
+// Retired entry point: old callers now use the standard part form.
+async function openInventoryWorkspace(){
+  return openAddInventory();
 }
 function workspaceSetup(){
   if(workspace.setup)return;workspace.setup=true;
@@ -271,13 +265,9 @@ async function workspaceCreateCard(seed={},select=true){
   }catch(error){workspaceStatus('New card not confirmed. Choose New Card to retry the same request without duplicating it.');return null;}
   finally{workspace.creating=false;}
 }
+// Retired board shortcut: retain a safe destination for old client calls.
 async function copyInventoryToWorkspace(){
-  const item=currentInventoryItem;if(!item)return;
-  await openInventoryWorkspace();
-  workspace.pendingInventoryCopy={item_name:item.item_name,quantity:item.quantity,quantity_unit:item.quantity_unit,platform:canonicalInventoryChassis(item.platform),compatibility:inventoryCompatibleChassis(item),stock_category:item.stock_category,cart_code:inventoryItemLocationLabel(item).match(/-[AB]$/)?inventoryItemLocationLabel(item):null,inventory_bin_id:item.inventory_bin_id,condition:item.condition,category:item.category,part_number:item.part_number,notes:item.notes,source_inventory_item_id:item.id,photo_paths:Array.isArray(item.source_metadata?.photo_paths)?item.source_metadata.photo_paths:[]};
-  workspaceStatus('Enter initials, then choose Copy Part to make a new draft. No stock will be added.');
-  const wrap=document.getElementById('workspaceInspector');wrap.innerHTML='<h3>Duplicate an inventory part</h3><p id="workspaceCopyName"></p><button class="primary" type="button" onclick="workspaceCopyPendingInventory()">Copy Part to Workspace</button>';
-  document.getElementById('workspaceCopyName').textContent=item.item_name;
+  return openAddInventory();
 }
 async function workspaceCopyPendingInventory(){
   if(!workspace.pendingInventoryCopy)return;

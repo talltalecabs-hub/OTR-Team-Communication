@@ -1145,6 +1145,7 @@ def run_checks(page, backend):
     page.evaluate("openLegacyAddInventory()")
     page.fill("#addItemName", "New shop hose")
     page.fill("#addQty", "2")
+    page.select_option("#addCondition", "New")
     page.fill("#addCategory", "Cooling")
     page.select_option("#addPlatform", "F30")
     page.locator('#addCompatibleChassis input[value="F22"]').check()
@@ -1466,7 +1467,7 @@ def run_checks(page, backend):
     page.evaluate("toggleVehicleAdmin()")
     assert new_vehicle["is_active"] is False and len(backend.vehicle_events)==5
 
-    workspace_checks(page,backend)
+    simplified_inventory_creation_checks(page,backend)
 
     # Fresh document avoids rapid synthetic history resets contaminating the real click/back path.
     page.goto(base_url)
@@ -1489,7 +1490,7 @@ def run_checks(page, backend):
         if screen != "home":
             page.locator("#globalHomeButton").click()
         page.wait_for_selector("#home.active")
-    return dict(result="PASS", v2_home_hierarchy_and_responsive_layouts="PASS", v2_auth_role_and_direct_api_gates="PASS", v2_login_return_session_and_logout="PASS", v2_required_password_change="PASS", public_admin_access_requests="PASS", technical_other_vehicle="PASS", shared_creation_workspace="PASS", duplicate_stock_choices="PASS", bin_retirement="PASS", bin_and_part_names="PASS", sub_bins_follow_parent="PASS", vehicle_administration="PASS", chassis_bin_sequence="PASS", shared_chassis_compatibility="PASS", screens_with_home_navigation=len(screens), crew_search_first="PASS", combined_location_bin="PASS", exact_vehicle_selection="PASS",
+    return dict(result="PASS", v2_home_hierarchy_and_responsive_layouts="PASS", v2_auth_role_and_direct_api_gates="PASS", v2_login_return_session_and_logout="PASS", v2_required_password_change="PASS", public_admin_access_requests="PASS", technical_other_vehicle="PASS", simplified_inventory_creation="PASS", duplicate_stock_choices="PASS", bin_retirement="PASS", bin_and_part_names="PASS", sub_bins_follow_parent="PASS", vehicle_administration="PASS", chassis_bin_sequence="PASS", shared_chassis_compatibility="PASS", screens_with_home_navigation=len(screens), crew_search_first="PASS", combined_location_bin="PASS", exact_vehicle_selection="PASS",
                 known_null_and_zero_use="PASS", explicit_initials_all_paths="PASS", use_retry_idempotency="PASS",
                 pending_use_navigation="PASS", read_only_activity_history="PASS",
                 management_and_fast_move="PASS", ledger_events=len(backend.events), successful_inventory_requests=len(backend.writes),
@@ -1497,103 +1498,99 @@ def run_checks(page, backend):
                 direct_notes_and_not_found="PASS", part_uppercase_label="PASS", three_label_media_sizes="PASS", preserved_4x6_bin_label="PASS")
 
 
-def workspace_checks(page,backend):
-    import base64
+def simplified_inventory_creation_checks(page,backend):
     stock_count=len(backend.items)
     storage_before=page.evaluate('JSON.stringify(localStorage)')
-    page.evaluate('openAddInventory()')
-    page.wait_for_selector('#inventoryWorkspace.active')
-    assert page.evaluate('workspace.ready')
-    page.evaluate('workspaceCreateCard()')
-    assert not backend.drafts
-    page.fill('#workspaceInitials','qa')
-    backend.lose_next_draft_create=True
-    page.evaluate('workspaceCreateCard()')
-    assert len(backend.drafts)==1
-    page.evaluate('workspaceCreateCard()')
-    assert len(backend.drafts)==1
-    first=page.evaluate('workspace.selected')
-    page.fill('#workspacePartName','Workspace test fan')
-    page.select_option('#workspaceChassis','F30')
-    page.locator('#workspaceCompatibleChassis input[value="F22"]').check()
-    page.select_option('#workspaceCart','F30-A')
-    page.select_option('#workspaceBin',uid(240))
-    page.evaluate('workspaceFlush(workspace.selected)')
-    assert backend.drafts[first]['data']['quantity'] is None
-    assert set(backend.drafts[first]['data']['compatibility'])=={'F22','F30'}
-    photo=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN7sAAAAASUVORK5CYII=')
-    page.locator('#workspacePhotoInput').set_input_files({'name':'crew.png','mimeType':'image/png','buffer':photo})
-    page.wait_for_function('workspace.uploading===0 && workspace.pending.size===0 && workspace.saving.size===0 && workspace.rows.get(workspace.selected).data.photo_paths.length===1')
-    assert len(backend.photos)==1
-    page.evaluate('workspacePrintCard()')
-    assert 'DRAFT' in page.inner_text('#labelPrintCanvas')
-    page.locator('#labelPrintCanvas').screenshot(path=str(OUTPUT/'workspace-draft-label.png'))
-    assert_label_pdf(page,'workspace-draft-50x25mm.pdf',50*72/25.4,25*72/25.4)
-    page.evaluate("showScreen('inventoryWorkspace')")
-    page.evaluate('workspaceDuplicateCard()')
-    second=page.evaluate('workspace.selected')
-    assert first!=second and len(backend.drafts)==2 and len(backend.items)==stock_count
-    assert backend.drafts[first]['tag_id']!=backend.drafts[second]['tag_id']
-    assert backend.drafts[first]['data']['photo_paths']==backend.drafts[second]['data']['photo_paths']
-    header=page.locator(f'.workspace-card-handle[data-card-id="{second}"]')
-    header.scroll_into_view_if_needed();box=header.bounding_box()
-    old_x=backend.drafts[second]['x']
-    page.mouse.move(box['x']+50,box['y']+12);page.mouse.down();page.mouse.move(box['x']+100,box['y']+32,steps=5);page.mouse.up()
-    page.evaluate('workspaceFlush(workspace.selected)')
-    assert backend.drafts[second]['x']==old_x+50
-    header.focus();header.press('ArrowRight');page.evaluate('workspaceFlush(workspace.selected)')
-    assert backend.drafts[second]['x']==old_x+70
-    # Independent browser context sees the same drafts/photos/positions without device persistence.
-    context=page.context.browser.new_context(viewport={'width':390,'height':844})
-    other=context.new_page();other.route('**/auth/v1/**',backend.route);other.route('**/rest/v1/**',backend.route);other.route('**/storage/v1/**',backend.route)
-    other.on('dialog',lambda dialog:dialog.accept())
-    other.goto(base_url);other.wait_for_function('vehicleRegistryReady && portalAuth.ready');sign_in(other,'staff')
-    other.evaluate('openInventoryWorkspace()');other.evaluate('(id)=>workspaceSelect(id)',second)
-    assert other.input_value('#workspacePartName')=='Workspace test fan'
-    assert other.input_value('#workspaceQuantity')==''
-    assert other.evaluate('(id)=>workspace.rows.get(id).x',second)==old_x+70
-    other.fill('#workspaceInitials','qb')
-    page.fill('#workspaceNotes','Pending local edit')
-    page.evaluate('clearTimeout(workspace.timers.get(workspace.selected))')
-    other.fill('#workspaceNotes','Shared edit from another device');other.evaluate('workspaceFlush(workspace.selected)')
-    page.evaluate('workspaceFlush(workspace.selected)')
-    assert page.evaluate('workspace.errors.has(workspace.selected)')
-    assert backend.drafts[second]['data']['notes']=='Shared edit from another device'
-    assert page.input_value('#workspaceNotes')=='Pending local edit'
-    page.locator('#workspaceReloadCard').click()
-    page.wait_for_function('workspace.errors.size===0')
-    page.wait_for_function("document.getElementById('workspaceNotes').value==='Shared edit from another device'")
-    other.screenshot(path=str(OUTPUT/'workspace-mobile.png'),full_page=True)
-    context.close()
-    page.fill('#workspaceQuantity','1');page.evaluate('workspaceFlush(workspace.selected)')
-    backend.lose_next_draft_commit=True
-    page.evaluate('workspaceCommitCard()')
+    drafts_before=copy.deepcopy(backend.drafts)
+    page.evaluate("showScreen('inventoryManagement')")
+    assert 'Creation Workspace' not in page.inner_text('#inventoryManagement')
+    assert page.locator('#inventoryWorkspace,#workspaceInitials,#workspaceCanvas').count()==0
+    page.evaluate('signOutPortal()');page.wait_for_function('!portalAuth.busy')
+    before_writes=len(backend.writes)
+    page.evaluate("openAddInventoryInBin('E92-018-A')")
+    page.wait_for_selector('#signIn.active')
+    assert len(backend.writes)==before_writes
+    sign_in(page,'staff');page.wait_for_selector('#inventoryAdd.active')
+    assert page.input_value('#addBinId')==uid(219)
+    assert page.input_value('#addPlatform')=='E92'
+    for code in ['E92-008','E92-018-A','F30-000']:
+        physical=next(row for row in backend.bins if row['bin_code']==code)
+        page.evaluate('(code)=>openBinDetail(code)',code)
+        page.locator('#binManagementControls summary').click()
+        assert page.input_value('#binCartInitials')==''
+        before_writes=len(backend.writes)
+        page.get_by_role('button',name='Add Part to This Bin',exact=True).click()
+        page.wait_for_selector('#inventoryAdd.active')
+        assert page.input_value('#addPlatform')==physical['model']
+        assert page.input_value('#addBinId')==physical['id']
+        expected_location=(('986' if physical['model']=='986 Boxster' else physical['model'])+'-'+physical['cart_location']) if physical.get('cart_location') else 'Unassigned'
+        assert page.input_value('#addLocation')==expected_location
+        assert page.input_value('#addStockCategory')=='Mobile'
+        assert len(backend.writes)==before_writes
+        page.locator('#inventoryAdd .back').click();page.wait_for_selector('#binDetail.active')
+        assert page.evaluate('currentInventoryBin.bin_code')==code
+    for action in ['openInventoryWorkspace()',"showScreen('inventoryWorkspace')","renderPortalScreen('inventoryWorkspace')"]:
+        page.evaluate(action);page.wait_for_selector('#inventoryAdd.active')
+        assert page.locator('#workspaceInitials,#workspaceCanvas').count()==0
+    page.evaluate('openAddInventory()');page.wait_for_selector('#inventoryAdd.active')
+    assert page.input_value('#addBinId')==''
+    assert page.input_value('#addCondition')==''
+    assert page.locator('#addCondition option').evaluate_all('els=>els.map(e=>e.value).filter(Boolean)')==['New','Used','Mixed']
+    page.fill('#addItemName','Condition must be chosen');page.fill('#addInitials','qa')
+    assert_no_request(backend,lambda:page.evaluate('addInventoryItem()'))
+    assert len(backend.items)==stock_count
+    page.evaluate("openAddInventoryInBin('F30-001')");page.wait_for_selector('#inventoryAdd.active')
+    page.fill('#addItemName','Direct form test fan');page.fill('#addQty','1')
+    page.select_option('#addCondition','Mixed')
+    page.locator('#addCompatibleChassis input[value="F22"]').check()
+    assert_no_request(backend,lambda:page.evaluate('addInventoryItem()'))
+    page.fill('#addInitials','qa')
+    for width,height,label in [(390,844,'iphone'),(800,1280,'fire')]:
+        page.set_viewport_size({'width':width,'height':height})
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        page.screenshot(path=str(OUTPUT/('add-part-in-bin-'+label+'.png')),full_page=True)
+    page.set_viewport_size({'width':1280,'height':1000})
+    page.evaluate('addInventoryItem()');page.wait_for_selector('#inventoryDetail.active')
+    added=next(row for row in backend.items if row['item_name']=='Direct form test fan')
+    second=added['id']
+    assert added['inventory_bin_id']==uid(241) and added['location']=='F30-001'
+    assert added['stock_category']=='Mobile' and added['condition']=='Mixed' and added['quantity']==1
+    assert set(added['compatibility'])=={'F22','F30'}
     assert len(backend.items)==stock_count+1
-    assert backend.drafts[second]['inventory_item_id']==second
-    page.locator('#workspaceAddAnotherPart').click()
-    page.wait_for_function('(known)=>!known.includes(workspace.selected)',arg=[first,second])
-    third=page.evaluate('workspace.selected')
-    assert third not in [first,second]
-    assert page.input_value('#workspacePartName')==page.input_value('#workspaceQuantity')==''
-    # Matching stock requires an explicit Add / Replace / Separate decision.
-    page.fill('#workspacePartName','Workspace test fan');page.fill('#workspaceQuantity','2')
-    page.select_option('#workspaceChassis','F30')
-    page.evaluate('workspaceCommitCard()');page.wait_for_selector('#inventoryIntakeReview.active')
-    assert len(backend.items)==stock_count+1
+    before_writes=len(backend.writes)
+    page.locator('#addAnotherPartButton').click();page.wait_for_selector('#inventoryAdd.active')
+    assert page.input_value('#addBinId')==uid(241)
+    assert page.input_value('#addLocation')=='F30-A'
+    assert page.input_value('#addPlatform')=='F30'
+    assert page.input_value('#addItemName')==page.input_value('#addInitials')==page.input_value('#addCondition')==''
+    assert len(backend.writes)==before_writes
+    page.fill('#addItemName','Direct form test fan');page.fill('#addQty','2')
+    page.select_option('#addCondition','Mixed');page.fill('#addInitials','qa')
+    page.evaluate('addInventoryItem()');page.wait_for_selector('#inventoryIntakeReview.active')
+    assert backend.find_item(second)['quantity']==1 and len(backend.items)==stock_count+1
     assert page.locator('#intakeConfirm').is_disabled()
     page.select_option('#intakeExistingItem',second);page.select_option('#intakeMode','replace')
     assert '1 → 2' in page.inner_text('#intakeChoicePreview')
     page.select_option('#intakeMode','add')
     assert '1 + 2 = 3' in page.inner_text('#intakeChoicePreview')
-    page.locator('#intakeConfirm').click();page.wait_for_selector('#inventoryWorkspace.active')
+    page.locator('#intakeConfirm').click();page.wait_for_selector('#inventoryDetail.active')
     assert backend.find_item(second)['quantity']==3 and len(backend.items)==stock_count+1
-    assert backend.drafts[third]['inventory_item_id']==second
-    assert page.evaluate('(tag)=>findInventoryItem(tag).id',backend.drafts[third]['tag_id'])==second
-    page.evaluate('workspaceArchiveCard()')
-    assert backend.drafts[third]['state']=='archived'
-    page.evaluate('workspaceToggleArchived(true)');page.evaluate('(id)=>workspaceSelect(id)',third)
-    page.evaluate('workspaceRestoreCard()');assert backend.drafts[third]['state']=='committed'
-    page.screenshot(path=str(OUTPUT/'workspace-desktop.png'),full_page=True)
+    page.locator('#addAnotherPartButton').click();page.wait_for_selector('#inventoryAdd.active')
+    page.fill('#addItemName','Direct form test fan');page.fill('#addQty','4')
+    page.select_option('#addCondition','Used');page.fill('#addInitials','qa')
+    page.evaluate('addInventoryItem()');page.wait_for_selector('#inventoryIntakeReview.active')
+    page.select_option('#intakeMode','separate');page.locator('#intakeConfirm').click()
+    page.wait_for_selector('#inventoryDetail.active')
+    assert len(backend.items)==stock_count+2 and backend.find_item(second)['quantity']==3
+    separate=next(row for row in backend.items if row['item_name']=='Direct form test fan' and row['id']!=second)
+    assert separate['condition']=='Used' and separate['quantity']==4 and separate['inventory_bin_id']==uid(241)
+    assert backend.drafts==drafts_before
+    legacy_id=uid(19001);legacy_tag='TAG-LEGACY-MERGED-CREATION'
+    backend.drafts[legacy_id]=dict(id=legacy_id,tag_id=legacy_tag,inventory_item_id=second,state='committed',data={},revision=1)
+    page.evaluate('loadInventory()')
+    assert page.evaluate('(tag)=>findInventoryItem(tag).id',legacy_tag)==second
+    assert backend.drafts[legacy_id]['state']=='committed'
+    assert not backend.draft_attempts and not backend.photos
     assert_handlers(page)
     assert page.evaluate('JSON.stringify(localStorage)')==storage_before
     # A parent cart move carries all sub-bins and leaves part counts alone.
@@ -1615,7 +1612,7 @@ def workspace_checks(page,backend):
     page.fill('#inventoryDetailInitials','pn');page.evaluate('saveInventoryPartName()')
     assert page.input_value('#inventoryDetailNotes')=='Unsaved note stays'
     assert backend.find_item(second)['item_name']=='Corrected workspace fan'
-    for field in ['id','quantity','tag_id','inventory_bin_id','source_metadata']:assert backend.find_item(second)[field]==before_part[field]
+    for field in ['id','quantity','tag_id','inventory_bin_id','source_metadata']:assert backend.find_item(second).get(field)==before_part.get(field)
     # Remove a real fixture bin only after choosing where every record goes.
     page.evaluate("openBinDetail('E92-008')")
     page.locator('#binManagementControls summary').click()

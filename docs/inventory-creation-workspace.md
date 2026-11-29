@@ -1,3 +1,5 @@
+> **Retired UI in V2.1:** The whiteboard described below is historical. Add Part now opens the direct form; Bin Management can open it with bin/cart/chassis preset. The whiteboard's top initials field is removed. Per-action ledger initials remain required on saves. Existing drafts/photos and committed tag mappings have not been deleted.
+
 # Shared inventory creation workspace
 
 User direction: duplicate and move part cards in a whiteboard-style workspace.

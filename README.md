@@ -1,3 +1,5 @@
+> **V2.1 update:** Inventory creation now uses the direct Add Part form. The whiteboard and its top initials prompt are retired. Active bins provide Add Part to This Bin, and creation condition choices are New, Used, or Mixed. Existing draft/photo data and printed tag links are retained.
+
 # OTR Team Portal
 
 A touch-friendly portal for Open Throttle Racing: crew forms, inventory, labels and team administration. GitHub Pages publishes the root of `main`; Supabase is authoritative for shared data and authentication.

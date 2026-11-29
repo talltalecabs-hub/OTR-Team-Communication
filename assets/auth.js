@@ -4,7 +4,7 @@ const portalAuth={client:null,session:null,role:'public',passwordChangeRequired:
 const portalProtectedScreens={adminAssistant:'admin',adminSubmissions:'admin',admin:'admin',adminVehicles:'admin',adminVehicleEdit:'admin',inventoryManagement:'staff',inventoryItemManagement:'staff',inventoryEdit:'staff',inventoryAdd:'staff',inventoryWorkspace:'staff',inventoryIntakeReview:'staff',inventoryBinDelete:'staff',inventoryEventHistory:'staff',labelAssistantHome:'staff',binCreate:'staff',binAssignPart:'staff',partTag:'staff'};
 const portalProtectedEntries={
   admin:['openAdminAssistant','openFormSubmissions','loadAdminSubmissions','exportData','clearData','openVehicleAdmin','editVehicleAdmin'],
-  staff:['openAddInventory','openLegacyAddInventory','openInventoryItemManagement','openInventoryVerify','openInventoryWorkspace','copyInventoryToWorkspace','openInventoryEventHistory','openLabelAssistant','openCreateBin','openAssignPartToBin','openPartTag','openDeleteInventoryBin','openBinManagement']
+  staff:['openAddInventoryInBin','addAnotherInventoryPart','openAddInventory','openLegacyAddInventory','openInventoryItemManagement','openInventoryVerify','openInventoryWorkspace','copyInventoryToWorkspace','openInventoryEventHistory','openLabelAssistant','openCreateBin','openAssignPartToBin','openPartTag','openDeleteInventoryBin','openBinManagement']
 };
 const portalProtectedMutations={
   admin:['saveVehicleAdmin','toggleVehicleAdmin'],
