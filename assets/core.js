@@ -201,6 +201,7 @@ let activeOperationalFormKey = "";
 
 function renderPortalScreen(id){
   if(typeof portalGuardScreen==="function"&&!portalGuardScreen(id,"replace"))return false;
+  if(id==="inventoryWorkspace"){openLegacyAddInventory({historyMode:"replace"});return false;}
   document.body.dataset.screen=id;
   const target=document.getElementById(id);
   if(!target){
@@ -242,6 +243,7 @@ function showPortalNavNotice(message){
 
 function showScreen(id,{historyMode="push"}={}){
   if(typeof portalGuardScreen==="function"&&!portalGuardScreen(id,historyMode))return;
+  if(id==="inventoryWorkspace"){openLegacyAddInventory({historyMode:"replace"});return;}
   if(typeof portalAuth!=="undefined"&&portalAuth.resuming)historyMode="replace";
   if(!renderPortalScreen(id)) return;
   if(!portalHistoryReady || historyMode==="none") return;

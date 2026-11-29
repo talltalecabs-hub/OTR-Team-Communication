@@ -624,6 +624,8 @@ async function openBinDetail(key,historyMode="push"){
       ${bin.description?`<p><strong>Notes:</strong> ${escapeHtml(bin.description)}</p>`:""}
       <button class="secondary" type="button" onclick="openBinManagement('${escapeHtml(bin.id)}')">Manage Bin</button>
       <details id="binManagementControls" class="requires-staff"><summary>Bin Management</summary>
+      <div class="actions"><button id="binAddPart" class="primary" type="button" onclick="openAddInventoryInBin('${escapeHtml(bin.id)}')">Add Part to This Bin</button></div>
+      <p class="small">Start a new part with this bin and its location already selected.</p>
       <label for="binDisplayName">Bin Name</label><input id="binDisplayName" maxlength="120" value="${escapeHtml(inventoryBinDisplayName(bin))}" />
       <button id="binNameSave" class="secondary" type="button" onclick="saveInventoryBinName()">Save Bin Name</button><p id="binNameStatus" class="small" role="status"></p>
       <label for="binCartLocationSelect">Assign this ${escapeHtml(bin.model)} bin to a cart</label>
