@@ -624,6 +624,8 @@ async function openBinDetail(key,historyMode="push"){
       ${bin.description?`<p><strong>Notes:</strong> ${escapeHtml(bin.description)}</p>`:""}
       <button class="secondary" type="button" onclick="openBinManagement('${escapeHtml(bin.id)}')">Manage Bin</button>
       <details id="binManagementControls" class="requires-staff"><summary>Bin Management</summary>
+      <div class="actions"><button id="binAddPart" class="primary" type="button" onclick="openAddInventoryInBin('${escapeHtml(bin.id)}')">Add Part to This Bin</button></div>
+      <p class="small">Start a new part with this bin and its location already selected.</p>
       <label for="binDisplayName">Bin Name</label><input id="binDisplayName" maxlength="120" value="${escapeHtml(inventoryBinDisplayName(bin))}" />
       <button id="binNameSave" class="secondary" type="button" onclick="saveInventoryBinName()">Save Bin Name</button><p id="binNameStatus" class="small" role="status"></p>
       <label for="binCartLocationSelect">Assign this ${escapeHtml(bin.model)} bin to a cart</label>
@@ -632,7 +634,6 @@ async function openBinDetail(key,historyMode="push"){
       <label for="binCartInitials">Initials</label>
       <input id="binCartInitials" class="inventory-initials" type="text" maxlength="8" autocapitalize="characters" autocomplete="off" required placeholder="Required to save bin changes" />
       <div class="actions">
-        <button id="binAddPart" class="primary" type="button" onclick="openAddInventoryInBin('${escapeHtml(bin.id)}')">Add Part to This Bin</button>
         ${!isLooseInventoryBin(bin)?'<button class="danger" type="button" onclick="openDeleteInventoryBin()">Delete Bin…</button>':""}
         <button class="primary" type="button" onclick="saveBinCartLocation()" ${isLooseInventoryBin(bin)||bin.parent_bin_id?"disabled":""}>Save Cart Location</button>
         <button class="primary" type="button" onclick="openBinLabel('${escapeHtml(String(bin.bin_code)).replace(/'/g,"&#39;")}')">Print 4×6 Bin Label</button>
