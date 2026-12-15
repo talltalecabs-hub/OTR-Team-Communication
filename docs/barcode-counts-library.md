@@ -1,6 +1,6 @@
 # V2.2 barcode, labels, counting and Library
 
-Prepared from production `main` at `f7b8cd373225710085b6f97d6fd2edcb4fecc059` (V2.1.0). This feature branch is for review; production migrations and deployment are separate rollout steps.
+Released on 2026-12-15 through [PR #23](https://github.com/talltalecabs-hub/OTR-Team-Communication/pull/23), merge `2d22c161b5b58c539a93e0f97148237c8934ee7b`. The source baseline was V2.1.0 at `f7b8cd373225710085b6f97d6fd2edcb4fecc059`. [Open the live V2.2 portal](https://talltalecabs-hub.github.io/OTR-Team-Communication/?v=2.2.0).
 
 ## Crew workflows
 
@@ -29,16 +29,31 @@ Public inventory scanning/browsing, opening existing parts/bins and Use Part ret
 
 Counts, observations, label templates, aliases and Library resources/discussions are shared through Supabase. Camera frames are processed in memory, with no photo upload. The scanner uses no device database or localStorage. Existing tab-scoped Auth sessions and historic public submission queue behavior remain unchanged. Printed artwork can be regenerated from the saved record and template.
 
-## Prepared production changes — not applied
+## Applied production changes — 2026-12-15
 
-Only these four new CLI-generated migrations belong to this rollout, in order:
+These four feature migrations and one policy optimization are installed. Source files were generated with the Supabase CLI; the production migration API assigned the installed history versions below.
 
 1. `20261214202004_inventory_barcode_aliases.sql`: private append-only aliases/audit requests; Staff linking and public mapping lookup; collision guards and consistent identity-lock ordering.
 2. `20261214202006_inventory_bin_counts.sql`: shared count sessions/observations, protected snapshots, revision checks and atomic ledger application.
 3. `20261214202007_label_templates.sql`: versioned templates, validated fields, optimistic saves and Staff policies.
 4. `20261214202009_team_library.sql`: resources/posts/comments, immutable account attribution, private `otr-team-library` bucket and ownership/role policies.
+5. `20261215153137_label_template_policy_initplan.sql`: evaluates the signed-in user once per template insertion statement, preserving the same Staff/Admin and immutable author checks.
 
-Do not reseed production or replay the historical migrations. The repository's original V2 Auth filename differs from its deployed migration-history timestamp; reconcile the installed history before any broad CLI migration push. Apply only the reviewed new changes through the approved production workflow after staging verification. No new service key, frontend secret, owner account or Auth redirect configuration is required.
+| Migration name | Installed history version |
+| --- | --- |
+| `inventory_barcode_aliases` | `20261215151843` |
+| `inventory_bin_counts` | `20261215151854` |
+| `label_templates` | `20261215151903` |
+| `team_library` | `20261215151911` |
+| `label_template_policy_initplan` | `20261215153226` |
+
+Do not reseed production or reapply these installed changes. The repository's original V2 Auth filename also differs from its deployed migration-history timestamp; reconcile the installed history by name and SQL before any broad CLI migration push. No new service key, frontend secret, owner account or Auth redirect configuration was required.
+
+Full-row fingerprints matched before and after the feature migrations for all **462 inventory records, 65 bins and 23 vehicles**. The known quantity sum remained 922, with six uncounted records and original units preserved. The owner account remained an active confirmed Admin. The Library bucket is private with a 50 MiB limit.
+
+[Release CI](https://github.com/talltalecabs-hub/OTR-Team-Communication/actions/runs/49571464725), [merged-main CI](https://github.com/talltalecabs-hub/OTR-Team-Communication/actions/runs/49574704805), and [Pages deployment](https://github.com/talltalecabs-hub/OTR-Team-Communication/actions/runs/49574702535) succeeded. Live read-only checks confirmed V2.2.0, all 462 public inventory records, legacy bin scanning, opening the Use Part form, login gates and iPhone/Fire widths, with no JavaScript errors or stock writes. Anonymous access returns 200 for public role/barcode lookup and 401 for private counts, templates and Library tables. The Cloud browser's proxy CA required forwarding real HTTPS responses through the system-trust client; TLS verification remained enabled.
+
+Supabase security, performance and health checks completed. The new template-policy performance notice was resolved. The existing [leaked-password-protection setting](https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection) remains disabled; this rollout did not change owner credentials or Auth configuration.
 
 Verify the real Supabase REST/Storage policies and upload/download behavior in staging. Before mass labeling, test a real bin and part with each intended printer/device: save, print, scan back, move, count and compare. If frontend rollback is needed, redeploy the prior main revision and retain the new shared records/audit history.
 
