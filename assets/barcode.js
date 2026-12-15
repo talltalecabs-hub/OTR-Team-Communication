@@ -160,7 +160,7 @@ async function openBarcodeLink(code=inventoryBarcodeState.pendingCode){
 function renderBarcodeLinkOptions(){
   const select=document.getElementById('barcodeLinkPart');if(!select)return;
   const before=select.value,query=String(document.getElementById('barcodeLinkSearch')?.value||'').trim().toLowerCase();
-  const options=inventoryData.filter(item=>item.status!=='Merged'&&(!query||[item.item_name,item.part_number,item.platform,...inventoryCompatibleChassis(item),item.inventory_code,inventoryItemBinDisplayLabel(item)].join(' ').toLowerCase().includes(query)));
+  const options=inventoryData.filter(item=>inventoryItemIsActive(item)&&(!query||[item.item_name,item.part_number,item.platform,...inventoryCompatibleChassis(item),item.inventory_code,inventoryItemBinDisplayLabel(item)].join(' ').toLowerCase().includes(query)));
   select.innerHTML='<option value="">Choose an existing part…</option>'+options.map(item=>`<option value="${escapeHtml(item.id)}">${escapeHtml(item.item_name)} — ${escapeHtml(item.condition||'Unspecified')} — ${escapeHtml(inventoryQuantityLabel(item))} — ${escapeHtml(inventoryItemBinDisplayLabel(item))} — ${escapeHtml(item.inventory_code)}</option>`).join('');
   if(options.some(item=>item.id===before))select.value=before;
 }

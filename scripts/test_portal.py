@@ -385,6 +385,8 @@ class Backend:
             before=copy.deepcopy(result);result['name']=data['p_name'];self.event('bin_updated',actor,before,result)
         elif path=='reconcile_inventory_stock':
             result=self.find_item(data['p_item_id'])
+            if 'p_condition' in data and data['p_condition']!=result['condition']:
+                route.fulfill(status=409,content_type='application/json',body=json.dumps({'message':'Conditions differ. Create a separate record.'}));return
             if result['quantity']!=data['p_expected_quantity']:
                 route.fulfill(status=409,content_type='application/json',body=json.dumps({'code':'40001','message':'The stock count changed. Refresh matches.'}));return
             before=copy.deepcopy(result)
@@ -510,6 +512,8 @@ class Backend:
                 if request.method != "GET":
                     raise FixtureError("Inventory events are append-only")
                 result = list(reversed(self.events))
+                if 'inventory_items(item_name)' in query.get('select',[''])[0]:
+                    result = [{**event, 'inventory_items': {'item_name': self.find_item(event['inventory_item_id'])['item_name']} if event.get('inventory_item_id') and self.find_item(event['inventory_item_id']) else None} for event in result]
             elif path == "inventory_items":
                 if request.method == "GET":
                     result = sorted(self.items, key=lambda row: row["item_name"])
@@ -1062,42 +1066,26 @@ def run_checks(page, backend):
     assert page.locator("#binContents .inventory-card").count() == 1
     assert "Center control arm bushing" in page.locator("#binContents").inner_text()
 
-    # Crew notes and the distinct Not Found action are editable directly on part detail.
+    # Part detail is read-only; corrections use the prefilled management entry form.
     open_item(page, "E92-002-L249")
-    assert page.locator("#inventoryDetailNotes").is_visible()
-    assert page.input_value("#inventoryDetailNotes") == "Prior crew note"
-    assert page.locator("#inventoryDetailInitials").is_visible()
-    assert page.input_value("#inventoryDetailInitials") == ""
-    not_found = page.locator("#inventoryDetailNotFound")
-    assert not_found.is_visible() and "Not Found" in not_found.inner_text()
-    assert "danger" in not_found.get_attribute("class").split()
-    lineage_before = copy.deepcopy(backend.item("E92-002-L249"))
-    page.fill("#inventoryDetailNotes", "Crew note: check this bushing before Friday.")
-    assert_no_request(backend, lambda: page.locator("#inventoryDetailSaveNotes").click())
-    page.fill("#inventoryDetailInitials", " nt ")
-    with page.expect_response("**/inventory_items?id=eq.*"):
-        page.locator("#inventoryDetailSaveNotes").click()
-    page.wait_for_function("!document.getElementById('inventoryDetailSaveNotes').disabled")
-    lineage = backend.item("E92-002-L249")
-    assert lineage["notes"] == "Crew note: check this bushing before Friday."
-    note_event = backend.events[-1]
-    assert note_event["event_type"] == "metadata_changed" and note_event["actor_initials"] == "NT"
-    assert note_event["from_state"]["notes"] == "Prior crew note" and note_event["to_state"]["notes"] == lineage["notes"]
-    for key, value in lineage_before.items():
-        if key not in ["notes", "updated_at"]:
-            assert lineage[key] == value, key
-    assert page.input_value("#inventoryDetailInitials") == ""
-    page.fill("#inventoryDetailNotes", "Unsaved draft remains while marking Not Found.")
-    assert_no_request(backend, lambda: not_found.click())
-    page.fill("#inventoryDetailInitials", "nf")
-    with page.expect_response("**/inventory_items?id=eq.*"):
-        not_found.click()
-    page.wait_for_function("document.getElementById('inventoryDetailNoteStatus').textContent==='Marked Not Found.'")
-    assert page.input_value("#inventoryDetailNotes") == "Unsaved draft remains while marking Not Found."
-    assert lineage["notes"] == "Crew note: check this bushing before Friday."
-    assert lineage["verification_status"] == "Not Found" and lineage["status"] == "Missing"
-    assert lineage["quantity"] is None and lineage["source_metadata"] == lineage_before["source_metadata"]
-    assert backend.events[-1]["event_type"] == "verification_changed" and backend.events[-1]["actor_initials"] == "NF"
+    assert page.locator("#inventoryDetailNotes,#inventoryDetailName,#inventoryDetailNotFound,#inventoryDetailEditQuantity").count()==0
+    assert "Prior crew note" in page.inner_text('#inventoryDetailWrap'), (page.inner_text('#inventoryDetailWrap'),page.evaluate("currentInventoryItem"))
+    lineage_before=copy.deepcopy(backend.item("E92-002-L249"))
+    page.evaluate('openInventoryItemManagement()');page.locator('#inventoryManagementEditPart').click()
+    page.wait_for_selector('#inventoryAdd.active')
+    assert page.input_value('#addPartNotes')=='Prior crew note' and page.input_value('#addQty')==''
+    page.fill('#addPartNotes','Crew note: check this bushing before Friday.')
+    assert_no_request(backend,lambda:page.locator('#inventoryAddSave').click())
+    page.fill('#addInitials','nt');page.locator('#inventoryAddSave').click();page.wait_for_selector('#inventoryItemManagement.active')
+    lineage=backend.item('E92-002-L249')
+    assert lineage['notes']=='Crew note: check this bushing before Friday.'
+    for key,value in lineage_before.items():
+        if key not in ['notes','updated_at']:assert lineage[key]==value,key
+    assert backend.events[-1]['actor_initials']=='NT'
+    assert_no_request(backend,lambda:page.evaluate('markInventoryNotFound()'))
+    page.fill('#inventoryActionInitials','nf');page.evaluate('markInventoryNotFound()')
+    assert lineage['verification_status']=='Not Found' and lineage['status']=='Missing'
+    assert lineage['quantity'] is None and lineage['source_metadata']==lineage_before['source_metadata']
     assert_handlers(page)
 
     # Management flags and stock-category changes require a fresh visible initials box.
@@ -1192,14 +1180,14 @@ def run_checks(page, backend):
     page.evaluate("openCreateBin()")
     page.select_option("#binMake", "BMW")
     page.select_option("#binModel", "E92")
-    assert page.input_value("#binCodePreview")=="E92-023"
+    assert page.input_value("#binCodePreview")=="E92-001"
     page.select_option("#binSystem", "Cooling")
     page.select_option("#binSubsystem", "Hoses / plumbing")
     page.select_option("#binCartLocation", "A")
     assert_no_request(backend, lambda: page.evaluate("createInventoryBin()"))
     page.fill("#binCreateInitials", "bc")
     page.evaluate("createInventoryBin()")
-    created_bin = next(row for row in backend.bins if row["bin_code"] == "E92-023")
+    created_bin = next(row for row in backend.bins if row["bin_code"] == "E92-001")
     assert backend.events[-1]["event_type"] == "bin_created"
     page.locator("#binManagementControls summary").click()
     page.select_option("#binCartLocationSelect", "B")
@@ -1211,7 +1199,7 @@ def run_checks(page, backend):
     page.evaluate("openCreateBin()")
     page.select_option("#binMake","BMW")
     page.select_option("#binModel","E92")
-    assert page.input_value("#binCodePreview")=="E92-024"
+    assert page.input_value("#binCodePreview")=="E92-003"
     page.fill("#binCodePreview","e92-30")
     page.select_option("#binSystem","Miscellaneous")
     assert page.input_value("#binCodePreview")=="E92-30"
@@ -1222,15 +1210,15 @@ def run_checks(page, backend):
     page.select_option("#binMake","BMW")
     page.select_option("#binModel","E92")
     page.select_option("#binSystem","Miscellaneous")
-    page.fill("#binCodePreview","E92-023")
+    page.fill("#binCodePreview","E92-001")
     page.fill("#binCreateInitials","bn")
     assert_no_request(backend,lambda:page.evaluate("createInventoryBin()"))
     page.fill("#binCodePreview","F30-050")
     assert_no_request(backend,lambda:page.evaluate("createInventoryBin()"))
     page.evaluate("useNextBinCode()")
-    assert page.input_value("#binCodePreview")=="E92-031"
+    assert page.input_value("#binCodePreview")=="E92-003"
     page.evaluate("createInventoryBin()")
-    assert any(row["bin_code"]=="E92-031" for row in backend.bins)
+    assert any(row["bin_code"]=="E92-003" for row in backend.bins)
     assert page.evaluate("nextBinCode('F22')")=="F22-002"
     assert page.evaluate("nextBinCode('F30')")=="F30-003"
     assert page.evaluate("nextBinCode('986')")=="986-001"
@@ -1246,24 +1234,22 @@ def run_checks(page, backend):
     assert len(backend.bins)==before_bins+1
     attempts=len(backend.attempts)
     page.evaluate("createInventoryBin()")
-    assert len(backend.bins)==before_bins+1 and len(backend.attempts)==attempts
-    assert "E92-032" in page.locator("#binDetailWrap").inner_text()
+    assert len(backend.bins)==before_bins+1 and len(backend.attempts)==attempts+1
+    assert "E92-004" in page.locator("#binDetailWrap").inner_text()
 
 
-    # Sharing an existing part changes compatibility only, never stock or placement.
-    open_item(page,"F30-LOOSE-A")
-    shared_before=copy.deepcopy(backend.item("F30-LOOSE-A"))
-    page.fill("#inventoryDetailNotes","Unsaved note remains")
-    page.locator('#detailCompatibleChassis input[value="F22"]').check()
-    assert_no_request(backend,lambda:page.evaluate("saveInventoryCompatibility()"))
-    page.fill("#inventoryDetailInitials","sh")
-    page.evaluate("saveInventoryCompatibility()")
-    shared=backend.item("F30-LOOSE-A")
-    assert set(shared["compatibility"])=={"F22","F30"}
+    # Compatibility edits share one stock count and preserve physical placement.
+    open_management(page,'F30-LOOSE-A')
+    shared_before=copy.deepcopy(backend.item('F30-LOOSE-A'))
+    page.locator('#inventoryManagementEditPart').click();page.wait_for_selector('#inventoryAdd.active')
+    page.locator('#addCompatibleChassis input[value="F22"]').check()
+    assert_no_request(backend,lambda:page.locator('#inventoryAddSave').click())
+    page.fill('#addInitials','sh');page.locator('#inventoryAddSave').click();page.wait_for_selector('#inventoryItemManagement.active')
+    shared=backend.item('F30-LOOSE-A')
+    assert set(shared['compatibility'])=={'F22','F30'}
     for key,value in shared_before.items():
-        if key not in ["compatibility","updated_at"]:assert shared[key]==value,key
-    assert page.input_value("#inventoryDetailNotes")=="Unsaved note remains"
-    assert backend.events[-1]["event_type"]=="metadata_changed"
+        if key not in ['compatibility','updated_at']:assert shared[key]==value,key
+    assert backend.events[-1]['event_type']=='metadata_changed'
     page.evaluate('browseInventory("F22")')
     assert "Loose rotor A" in page.locator("#inventoryResults").inner_text()
     open_use(page,"F30-LOOSE-A")
@@ -1396,6 +1382,7 @@ def run_checks(page, backend):
     page.wait_for_selector("#inventoryEventHistory.active")
     page.wait_for_function("document.getElementById('inventoryEventList').textContent.includes('use part')")
     history = page.locator("#inventoryEventList").inner_text()
+    assert 'Coolant temperature sensor' in page.locator('#inventoryEventList .inventory-activity-name').all_text_contents()
     assert page.locator("#inventoryEventList .card").count() == len(backend.events)
     for context in ["E92-KNOWN", "E92-008", "E92-A", "JD", "Uncounted", "quantity corrected", "move inventory", "bin moved"]:
         assert context in history, (context, history)
@@ -1507,7 +1494,7 @@ def run_checks(page, backend):
                 pending_use_navigation="PASS", read_only_activity_history="PASS",
                 management_and_fast_move="PASS", ledger_events=len(backend.events), successful_inventory_requests=len(backend.writes),
                 submissions_and_offline_queue="PASS", exact_bin_contents="PASS", current_bin_search_single_column="PASS",
-                direct_notes_and_not_found="PASS", part_uppercase_label="PASS", four_label_media_sizes="PASS", preserved_4x6_bin_label="PASS")
+                management_notes_and_not_found="PASS", part_uppercase_label="PASS", four_label_media_sizes="PASS", preserved_4x6_bin_label="PASS")
 
 
 def simplified_inventory_creation_checks(page,backend):
@@ -1620,14 +1607,13 @@ def simplified_inventory_creation_checks(page,backend):
     page.evaluate("openBinDetail('E92-018')")
     page.locator('#binManagementControls summary').click()
     page.select_option('#binCartLocationSelect','A');page.fill('#binCartInitials','cc');page.evaluate('saveBinCartLocation()')
-    # Correct an entry error without changing stock, source lineage or unsaved Notes.
-    page.evaluate('(id)=>openInventoryDetail(id)',second)
-    page.fill('#inventoryDetailNotes','Unsaved note stays')
+    # Correct a name through management without replacing its stock identity.
+    page.evaluate('(id)=>openInventoryDetail(id)',second);page.evaluate('openInventoryItemManagement()')
+    page.locator('#inventoryManagementEditPart').click();page.wait_for_selector('#inventoryAdd.active')
     before_part=copy.deepcopy(backend.find_item(second))
-    page.fill('#inventoryDetailName','Corrected workspace fan')
-    attempts=len(backend.attempts);page.evaluate('saveInventoryPartName()');assert len(backend.attempts)==attempts
-    page.fill('#inventoryDetailInitials','pn');page.evaluate('saveInventoryPartName()')
-    assert page.input_value('#inventoryDetailNotes')=='Unsaved note stays'
+    page.fill('#addItemName','Corrected workspace fan')
+    assert_no_request(backend,lambda:page.locator('#inventoryAddSave').click())
+    page.fill('#addInitials','pn');page.locator('#inventoryAddSave').click();page.wait_for_selector('#inventoryItemManagement.active')
     assert backend.find_item(second)['item_name']=='Corrected workspace fan'
     for field in ['id','quantity','tag_id','inventory_bin_id','source_metadata']:assert backend.find_item(second).get(field)==before_part.get(field)
     # Remove a real fixture bin only after choosing where every record goes.
@@ -1654,7 +1640,10 @@ def simplified_inventory_creation_checks(page,backend):
 from test_barcode_upgrade import UpgradeBackendMixin, run_upgrade_checks
 
 
-class UpgradeBackend(UpgradeBackendMixin, Backend):
+from test_management_upgrade import ManagementBackendMixin, run_management_checks
+
+
+class UpgradeBackend(ManagementBackendMixin, UpgradeBackendMixin, Backend):
     pass
 
 
@@ -1674,8 +1663,11 @@ try:
         page.route("**/storage/v1/**", backend.route)
         page.on("pageerror", lambda error: runtime_errors.append(str(error)))
         page.on("dialog", lambda dialog: (alerts.append(dialog.message), dialog.accept()))
-        result = run_checks(page, backend)
-        result.update(run_upgrade_checks(browser, base_url, UpgradeBackend, sign_in, assert_label_pdf, assert_handlers, OUTPUT))
+        result = {}
+        if os.environ.get('OTR_TEST_FOCUS')!='management':
+            result = run_checks(page, backend)
+            result.update(run_upgrade_checks(browser, base_url, UpgradeBackend, sign_in, assert_label_pdf, assert_handlers, OUTPUT))
+        result.update(run_management_checks(browser,base_url,UpgradeBackend,sign_in,assert_handlers,OUTPUT))
         assert not runtime_errors, runtime_errors
         assert not backend.errors, backend.errors
         result.update(runtime_errors=runtime_errors, backend_errors=backend.errors, artifacts=str(OUTPUT))

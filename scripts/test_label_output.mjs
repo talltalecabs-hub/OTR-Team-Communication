@@ -54,11 +54,13 @@ context.showPortalNavNotice=message=>{context.lastNotice=message;};context.alert
 for(const [id,value] of Object.entries({binMake:'BMW',binModel:'E92',binSystem:'Miscellaneous',binSubsystem:'General',binCodePreview:'E92-024',binCartLocation:'A'}))context.document.getElementById(id).value=value;
 context.barcodePendingCreation={type:'bin',code:'',autoLabel:true};context.binInserts=0;context.binLabelHooks=0;
 context.barcodeFinishCreation=async(type,bin,actor)=>{assert.equal(type,'bin');assert.equal(actor,'QA');assert.equal(bin.bin_code,'E92-024');context.binLabelHooks++;return true;};
-evaluate('loadInventoryBins=async()=>true;insertInventoryBin=async(payload)=>{binInserts++;return payload;};openBinDetail=async()=>{};');
+evaluate("binCodeAutomatic=false;loadInventoryBins=async()=>true;insertInventoryBin=async(payload)=>{binInserts++;return payload;};openBinDetail=async()=>{};");
 await evaluate('createInventoryBin()');assert.equal(context.binInserts,1);assert.equal(context.binLabelHooks,1);assert.equal(context.lastAlert,undefined);
-await evaluate('createInventoryBin()');assert.equal(context.binInserts,1);assert.equal(context.binLabelHooks,2);
+evaluate("inventoryBins=inventoryBins.filter(bin=>bin.bin_code!=='E92-024');");
+await evaluate('createInventoryBin()');assert.equal(context.binInserts,2);assert.equal(context.binLabelHooks,2);
+evaluate("inventoryBins=inventoryBins.filter(bin=>bin.bin_code!=='E92-024');");
 context.barcodeFinishCreation=async()=>{throw new Error('Printer unavailable');};context.console={...console,error(){}};
-await evaluate('createInventoryBin()');assert.equal(context.binInserts,1);assert.equal(context.lastAlert,undefined);assert.match(context.lastNotice,/saved.*label could not be prepared/i);
+await evaluate('createInventoryBin()');assert.equal(context.binInserts,3);assert.equal(context.lastAlert,undefined);assert.match(context.lastNotice,/saved.*prepare its label/i);
 const css=read('assets/label-templates.css');assert.match(css,/\.label-copy\{[^}]*break-after:page/s);assert.match(css,/\.label-copy:last-child\{break-after:auto/);assert.match(css,/@page otr-part-inch\{size:2in 1in/);
 // A frequently edited template must not hide older, still-current templates.
 context.SUPABASE_URL='https://example.invalid';context.portalAuth={generation:1,session:{user:{id:'staff'}}};context.portalHasRole=()=>true;

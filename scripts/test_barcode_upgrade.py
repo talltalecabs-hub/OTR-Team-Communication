@@ -839,6 +839,74 @@ def library_checks(page, backend, sign_in, output):
     assert 'Bin photo' not in page.evaluate('JSON.stringify(localStorage) + JSON.stringify(sessionStorage)')
 
 
+def add_bin_location_checks(page, backend, output):
+    before_bins = copy.deepcopy(backend.bins)
+    before_writes = len(backend.writes)
+    by_code = {row['bin_code']: row for row in backend.bins}
+    page.evaluate('openAddInventory()')
+    page.wait_for_selector('#inventoryAdd.active')
+    page.select_option('#addPlatform', 'E92')
+    page.select_option('#addBinId', by_code['E92-019']['id'])
+    assert page.input_value('#addLocation') == 'E92-B'
+    assert page.input_value('#addStockCategory') == 'Mobile'
+    # Cart A bins remain selectable while the form currently shows Cart B.
+    page.select_option('#addBinId', by_code['E92-018-A']['id'])
+    assert page.input_value('#addLocation') == 'E92-A'
+    page.select_option('#addLocation', 'E92-B')
+    assert page.input_value('#addBinId') == ''
+    page.select_option('#addLocation', 'Backstock')
+    page.select_option('#addBinId', by_code['E92-019']['id'])
+    assert page.input_value('#addLocation') == 'E92-B'
+    assert page.input_value('#addStockCategory') == 'Mobile'
+    # Reopening creation reloads a cart change made by another crew member.
+    by_code['E92-019']['cart_location'] = 'A'
+    page.evaluate('openAddInventory()')
+    page.wait_for_selector('#inventoryAdd.active')
+    page.select_option('#addBinId', by_code['E92-019']['id'])
+    assert page.input_value('#addLocation') == 'E92-A'
+    by_code['E92-019']['cart_location'] = 'B'
+    page.select_option('#addPlatform', 'F22')
+    page.select_option('#addBinId', by_code['F22-001']['id'])
+    assert page.input_value('#addLocation') == 'Unassigned'
+    page.select_option('#addStockCategory', 'Backstock')
+    assert page.input_value('#addLocation') == 'Backstock'
+    assert page.input_value('#addBinId') == by_code['F22-001']['id']
+    page.select_option('#addStockCategory', 'Mobile')
+    page.select_option('#addBinId', by_code['F22-000']['id'])
+    page.select_option('#addLocation', 'F22-A')
+    page.select_option('#addLocation', 'F22-B')
+    assert page.input_value('#addBinId') == by_code['F22-000']['id']
+    assert page.input_value('#addLocation') == 'F22-B'
+    assert all(not option.startswith(by_code['E92-019']['id']) for option in page.locator('#addBinId option').evaluate_all('nodes=>nodes.map(n=>n.value)'))
+    assert backend.bins == before_bins and len(backend.writes) == before_writes
+    # Saving and Add Another retain the chosen bin rather than the entry bin.
+    page.evaluate("openAddInventoryInBin('F30-001')")
+    page.wait_for_selector('#inventoryAdd.active')
+    page.select_option('#addBinId', by_code['F30-002']['id'])
+    assert page.input_value('#addLocation') == 'F30-B'
+    page.fill('#addItemName', 'Bin-location follow test part')
+    page.fill('#addQty', '1')
+    page.select_option('#addCondition', 'Used')
+    page.fill('#addInitials', 'qa')
+    for width, height, label in [(390, 844, 'iphone'), (800, 1280, 'fire')]:
+        page.set_viewport_size({'width': width, 'height': height})
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        page.screenshot(path=str(output / ('add-bin-location-' + label + '.png')), full_page=True)
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.evaluate('addInventoryItem()')
+    page.wait_for_selector('#inventoryDetail.active')
+    saved = next(row for row in backend.items if row['item_name'] == 'Bin-location follow test part')
+    assert saved['inventory_bin_id'] == by_code['F30-002']['id']
+    assert saved['location'] == 'F30-002' and saved['stock_category'] == 'Mobile'
+    assert saved.get('cart_code') is None
+    page.locator('#addAnotherPartButton').click()
+    page.wait_for_selector('#inventoryAdd.active')
+    assert page.input_value('#addBinId') == by_code['F30-002']['id']
+    assert page.input_value('#addLocation') == 'F30-B'
+    assert page.input_value('#addItemName') == ''
+    assert backend.bins == before_bins
+
+
 def run_upgrade_checks(browser, base_url, backend_class, sign_in, assert_label_pdf, assert_handlers, output):
     backend = backend_class()
     context = browser.new_context(viewport={'width': 390, 'height': 844})
@@ -856,6 +924,7 @@ def run_upgrade_checks(browser, base_url, backend_class, sign_in, assert_label_p
         barcode_checks(page, backend, sign_in)
         direct_quantity_checks(page, backend, sign_in)
         template_checks(page, backend, sign_in, assert_label_pdf)
+        add_bin_location_checks(page, backend, output)
         barcode_creation_checks(page, backend, assert_label_pdf, output)
         fast_move_checks(page, backend)
         reconciliation_checks(page, backend, sign_in, base_url, output)
@@ -866,6 +935,6 @@ def run_upgrade_checks(browser, base_url, backend_class, sign_in, assert_label_p
         return dict(barcode_scan_create_and_camera_cleanup='PASS', shared_label_templates_and_copies='PASS',
                     printed_part_qr_203dpi='PASS', direct_quantity_corrections_and_conflicts='PASS',
                     fast_move_source_and_destination='PASS', shared_bin_reconciliation_and_retries='PASS',
-                    private_team_library_and_discussions='PASS')
+                    private_team_library_and_discussions='PASS', add_bin_location_follows_selection='PASS')
     finally:
         context.close()

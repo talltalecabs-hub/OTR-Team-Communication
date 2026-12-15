@@ -6,6 +6,8 @@ let inventoryUsePending=false;
 let inventoryUseOperationId=null;
 
 function inventoryInitials(fieldId){
+  const account=portalAccountInitials();if(account)return account;
+  if(portalNeedsInitials()){requestPortalInitials({screen:document.querySelector(".screen.active")?.id||"inventoryManagement",required:portalAuth.role==="admin"?"admin":"staff"});return "";}
   const input=document.getElementById(fieldId);
   const initials=String(input?.value||"").trim().toUpperCase();
   if(!input || !input.getClientRects().length || !initials || initials.length>8 || /[\x00-\x1f\x7f]/.test(initials)){
@@ -70,6 +72,7 @@ async function openUsePart(key=""){
   await loadInventory();
   const item=findInventoryItem(localKey);
   if(!inventoryBackendReady || !item){alert("Shared inventory is unavailable. Please retry.");return;}
+  if(!inventoryItemIsActive(item)){alert("This part has been deleted. Restore it in Inventory Management before use.");return;}
   if(item.quantity===0){alert("This item has no counted stock remaining.");return;}
   if(!vehicleRegistryReady) await loadVehicleRegistry();
   if(!vehicleRegistryReady){alert("The shared vehicle registry is unavailable. Please retry before using stock.");return;}
@@ -163,18 +166,21 @@ function useAnotherPart(){
 
 async function openInventoryEventHistory(){
   showScreen("inventoryEventHistory");
+  const userId=portalAuth.session?.user?.id;
   const wrap=document.getElementById("inventoryEventList");
   wrap.textContent="Loading inventory activity…";
   try{
-    const response=await portalFetch(`${SUPABASE_URL}/rest/v1/inventory_events?select=*&order=created_at.desc&limit=100`,{headers:{apikey:SUPABASE_KEY}});
+    const response=await portalFetch(`${SUPABASE_URL}/rest/v1/inventory_events?select=*,inventory_items(item_name)&order=created_at.desc&limit=100`,{headers:{apikey:SUPABASE_KEY}});
     if(!response.ok) throw new Error("Inventory activity is not available yet.");
     const events=await response.json();
+    if(portalAuth.session?.user?.id!==userId||!portalHasRole("staff"))return;
     wrap.innerHTML=events.length?events.map(event=>{
       const vehicle=vehicleRegistry.find(row=>row.vehicle_code===event.vehicle_code);
+      const name=event.inventory_items?.item_name||event.to_state?.item_name||event.from_state?.item_name;
       const context=[event.inventory_code,event.bin_code,event.cart_code,vehicle?crewVehicleLabel(vehicle):event.vehicle_code].filter(Boolean).join(" • ");
       const before=event.quantity_before===null?"Uncounted":event.quantity_before;
       const after=event.quantity_after===null?"Uncounted":event.quantity_after;
-      return `<div class="card"><strong>${escapeHtml(event.event_type.replaceAll("_"," "))}</strong><p>${escapeHtml(context)}</p><p class="small">${escapeHtml(event.actor_initials)} • ${escapeHtml(new Date(event.created_at).toLocaleString())}</p>${event.inventory_item_id?`<p>Quantity: ${escapeHtml(before)} → ${escapeHtml(after)}${event.quantity_delta!==null?` • Change ${Number(event.quantity_delta)>0?"+":""}${Number(event.quantity_delta)}`:""}</p>`:""}</div>`;
+      return `<div class="card"><strong class="inventory-activity-name">${escapeHtml(name||(event.inventory_item_id?'Part name unavailable':event.to_state?.name||event.to_state?.system||'Bin activity'))}</strong><p class="small">${escapeHtml((event.operation_data?.type||event.event_type).replaceAll("_"," "))}</p><p class="small">${escapeHtml(context)}</p><p class="small">${escapeHtml(event.actor_initials)} • ${escapeHtml(new Date(event.created_at).toLocaleString())}</p>${event.inventory_item_id?`<p>Quantity: ${escapeHtml(before)} → ${escapeHtml(after)}${event.quantity_delta!==null?` • Change ${Number(event.quantity_delta)>0?"+":""}${Number(event.quantity_delta)}`:""}</p>`:""}</div>`;
     }).join(""):'<div class="card">No inventory activity recorded yet.</div>';
   }catch(error){wrap.textContent=error.message;}
 }
