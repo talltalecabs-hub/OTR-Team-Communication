@@ -4,9 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#111111" />
-  <title>Team Portal — V2.1.0</title>
+  <title>Team Portal — V2.2.0</title>
   <link rel="stylesheet" href="assets/styles.css?v=2.0.0" />
   <link rel="stylesheet" href="assets/v2.css?v=2.0.1" />
+  <link rel="stylesheet" href="assets/barcode.css?v=2.2.0" />
+  <link rel="stylesheet" href="assets/label-templates.css?v=2.2.0" />
+  <link rel="stylesheet" href="assets/reconciliation.css?v=2.2.0" />
+  <link rel="stylesheet" href="assets/library.css?v=2.2.0" />
 </head>
 <body data-portal-role="public" data-screen="home">
 <div class="app">
@@ -56,9 +60,14 @@
         <span class="home-copy"><strong>Work in the Shop</strong><span>Hands-on crew operations, technical reporting, spares, incidents, and shop-to-track communication.</span></span>
         <span class="home-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span>
       </button>
+      <button id="homeTeamLibraryButton" class="bigbtn home-action home-wide" type="button" onclick="openTeamLibrary()">
+        <span class="home-icon-wrap" aria-hidden="true"><svg class="home-icon" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 8C12 5 7 4 3 5v21c5-1 9 0 13 3 4-3 8-4 13-3V5c-4-1-9 0-13 3ZM16 8v21M7 10c2 0 4 .5 6 1.5M7 15c2 0 4 .5 6 1.5M20 11.5c2-1 4-1.5 6-1.5M20 16.5c2-1 4-1.5 6-1.5"/></svg></span>
+        <span class="home-copy"><strong>Team Library</strong><span>Shared resources, media, and recommendations from the crew.</span></span>
+        <span class="home-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span>
+      </button>
     </div>
     <div class="home-administrative"><span></span><button type="button" onclick="openAdminAssistant()">Administrative <span aria-hidden="true">›</span></button><span></span></div>
-    <p class="portal-version">Team Portal · V2.1.0</p>
+    <p class="portal-version">Team Portal · V2.2.0</p>
   </section>
   <section id="signIn" class="screen">
     <button class="secondary back" type="button" onclick="cancelPortalSignIn()">← Back</button>
@@ -206,8 +215,29 @@
 
     <div class="grid">
       <button id="crewMobileSearchButton" type="button" class="bigbtn live-feature accent" onclick="openMobileInventory()"><strong>Mobile Inventory Search</strong><span>Find a part across the team's mobile stock, then record its use.</span></button>
+      <button id="inventoryBarcodeButton" type="button" class="bigbtn live-feature accent" onclick="openBarcodeScanner()"><strong>Barcode</strong><span>Scan a part or bin, or create inventory and print its labels.</span></button>
       <button type="button" class="bigbtn live-feature" onclick="showScreen('inventoryManagement')"><strong>Inventory Management</strong><span>Backstock, add parts, correct counts, and manage bins and placement.</span></button>
     </div>
+  </section>
+
+  <section id="barcodeHome" class="screen">
+    <button class="secondary back" type="button" onclick="cancelBarcodeScanner()">← Back</button>
+    <div id="barcodeWrap"></div>
+  </section>
+
+  <section id="labelTemplates" class="screen">
+    <button class="secondary back" type="button" onclick="portalBack('inventoryManagement')">← Back</button>
+    <div id="labelTemplatesWrap"></div>
+  </section>
+
+  <section id="binReconciliation" class="screen">
+    <button class="secondary back" type="button" onclick="portalBack('binDetail')">← Bin</button>
+    <div id="binCountWrap"></div>
+  </section>
+
+  <section id="teamLibrary" class="screen">
+    <button class="secondary back" type="button" onclick="portalBack('home')">← Home</button>
+    <div id="teamLibraryWrap"></div>
   </section>
 
   <section id="inventoryManagement" class="screen">
@@ -219,6 +249,7 @@
       <button type="button" class="bigbtn live-feature" onclick="openAddInventory()"><strong>＋ Add Part</strong><span>Add newly found or acquired stock.</span></button>
       <button type="button" class="bigbtn live-feature" onclick="openLabelAssistant()"><strong>Bins &amp; Placement</strong><span>Review bins and carts, create bins, and print bin or part labels.</span></button>
       <button type="button" class="bigbtn live-feature" onclick="openAssignPartToBin()"><strong>Fast Move</strong><span>Choose inventory type, chassis, cart, bin, and quantity.</span></button>
+      <button type="button" class="bigbtn live-feature" onclick="openLabelTemplates()"><strong>Label Templates</strong><span>Adjust layouts and stock sizes for parts, bins, and support items.</span></button>
       <button type="button" class="bigbtn live-feature" onclick="openInventoryEventHistory()"><strong>Inventory Activity</strong><span>Review who changed stock and where parts were used.</span></button>
     </div>
   </section>
@@ -282,6 +313,21 @@
     <button class="secondary back" type="button" onclick="portalBack('inventoryDetail')">← Part Detail</button>
     <h2 class="sectiontitle">Inventory Management</h2>
     <div id="inventoryItemManagementWrap"></div>
+  </section>
+
+  <section id="inventoryQuantity" class="screen">
+    <button class="secondary back" type="button" onclick="portalBack('inventoryItemManagement')">← Part</button>
+    <h2 class="sectiontitle">Edit Quantity</h2>
+    <div id="inventoryQuantitySummary" class="card"></div>
+    <form id="inventoryQuantityForm" class="card" onsubmit="saveInventoryQuantity(event)">
+      <label id="inventoryQuantityLabel" for="inventoryQuantityValue">Physical quantity found</label>
+      <input id="inventoryQuantityValue" type="number" min="0" max="2147483647" step="1" inputmode="numeric" required />
+      <p class="small">Enter the total physically present. This corrects the count; Use Part records consumption.</p>
+      <label for="inventoryQuantityInitials">Initials</label>
+      <input id="inventoryQuantityInitials" class="inventory-initials" maxlength="8" autocapitalize="characters" autocomplete="off" required />
+      <p id="inventoryQuantityStatus" role="status" aria-live="polite"></p>
+      <div class="actions"><button id="inventoryQuantitySave" class="primary" type="submit">Save Quantity</button><button class="secondary" type="button" onclick="openInventoryQuantity()">Reload Current Count</button></div>
+    </form>
   </section>
 
   <section id="inventoryUsePart" class="screen">
@@ -566,12 +612,12 @@
 
   <section id="binAssignPart" class="screen">
     <button class="secondary back" type="button" onclick="portalBack('labelAssistantHome')">← Label Assistant</button>
-    <h2 class="sectiontitle">Fast Move</h2>
-    <p class="subtitle">A partial quantity creates a new stock-lot record in the destination bin; the source quantity is reduced atomically.</p>
-    <div class="card">
+    <h2 id="assignPartTitle" class="sectiontitle">Move a Part</h2>
+    <p id="assignPartIntro" class="subtitle">Choose a part, then select where it goes and confirm the quantity.</p>
+    <div id="assignPartPicker" class="card">
       <div class="inventory-form-grid">
         <div class="wide">
-          <label for="assignPartSearch">Find inventory item</label>
+          <label for="assignPartSearch">Choose the part to move</label>
           <input id="assignPartSearch" type="search" placeholder="Part, part number, Inventory ID, current location…" oninput="renderAssignPartMatches()" />
         </div>
       </div>
@@ -579,14 +625,15 @@
 
     <div id="assignPartMatches" class="inventory-results"></div>
 
-    <div class="card" style="margin-top:18px">
-      <div class="eyebrow">SELECTED PART</div>
-      <div id="assignPartSelected"><p class="small">Choose an inventory record above.</p></div>
+    <div id="assignPartDestination" class="card hidden" style="margin-top:18px" hidden>
+      <div class="eyebrow">PART TO MOVE</div>
+      <div id="assignPartSelected"><p class="small">Choose a part to move.</p></div>
+      <p id="assignPartDestinationSummary" class="small" role="status" aria-live="polite">Choose a destination before moving stock.</p>
       <div class="inventory-form-grid" style="margin-top:14px">
-        <div><label for="assignInventoryType">Inventory type</label><select id="assignInventoryType" onchange="refreshFastMovePlacement()"><option>Mobile</option><option>Backstock</option></select></div>
-        <div><label for="assignChassis">Chassis</label><select id="assignChassis" onchange="refreshFastMovePlacement()"><option value="">Choose chassis…</option></select></div>
-        <div><label for="assignPartCart">Cart</label><select id="assignPartCart" onchange="refreshFastMoveBins()"><option value="">Unassigned</option></select></div>
-        <div><label for="assignBinSelect">Bin ID</label><select id="assignBinSelect" onchange="refreshLooseCartAssignment()"><option value="">Unassigned bin</option></select></div>
+        <div><label for="assignInventoryType">Destination inventory</label><select id="assignInventoryType" onchange="refreshFastMovePlacement()"><option>Mobile</option><option>Backstock</option></select></div>
+        <div><label for="assignChassis">Destination chassis</label><select id="assignChassis" onchange="refreshFastMovePlacement()"><option value="">Choose chassis…</option></select></div>
+        <div><label for="assignPartCart">Destination cart</label><select id="assignPartCart" onchange="refreshFastMoveBins()"><option value="">Unassigned</option></select></div>
+        <div><label for="assignBinSelect">Destination bin</label><select id="assignBinSelect" onchange="refreshLooseCartAssignment()"><option value="">Unassigned bin</option></select></div>
         <div>
           <label for="assignPartQty">Quantity to move</label>
           <input id="assignPartQty" type="number" min="1" step="1" />
@@ -600,8 +647,9 @@
         <div><label for="assignPartInitials">Initials</label><input id="assignPartInitials" class="inventory-initials" maxlength="8" autocapitalize="characters" autocomplete="off" required /></div>
       </div>
       <div class="actions">
-        <button class="primary" type="button" onclick="assignSelectedPartToBin()">Move Part</button>
+        <button class="primary" type="button" onclick="assignSelectedPartToBin()">Move to Selected Destination</button>
       </div>
+      <p class="small">Moving part of the available quantity leaves the rest in its current location.</p>
     </div>
   </section>
 
@@ -633,7 +681,8 @@
     <button class="secondary back no-print" type="button" onclick="portalBack('labelAssistantHome')">← Back</button>
     <h2 class="sectiontitle no-print">Label Preview</h2>
     <p id="labelPrintNote" class="subtitle no-print">4×6 thermal label</p>
-    <div class="no-print" style="margin-bottom:16px"><label for="labelMediaSelect">Label stock</label><select id="labelMediaSelect" onchange="changeLabelMedia(this.value)"><option value="inch4x6">4×6 in</option><option value="metric25x50">25×50 mm</option><option value="metric150x100">150×100 mm</option></select></div>
+    <div class="no-print" style="margin-bottom:16px"><label for="labelMediaSelect">Label stock</label><select id="labelMediaSelect" onchange="changeLabelMedia(this.value)"><option value="inch4x6">4×6 in</option><option value="inch2x1">2×1 in</option><option value="metric25x50">25×50 mm</option><option value="metric150x100">150×100 mm</option></select></div>
+    <div id="labelPrintControls" class="no-print"></div>
     <div class="label-preview-shell">
       <div id="labelPrintCanvas" class="label-print-canvas"></div>
     </div>
@@ -904,19 +953,24 @@
   </section>
 </div>
 
-<script src="assets/config.js?v=2.1.0"></script>
-<script src="assets/core.js?v=2.1.0"></script>
+<script src="assets/config.js?v=2.2.0"></script>
+<script src="assets/core.js?v=2.2.0"></script>
 <script src="assets/submissions.js?v=2.0.3"></script>
-<script src="assets/inventory.js?v=2.1.0"></script>
+<script src="assets/inventory.js?v=2.2.0"></script>
 <script src="assets/vendor/qrcode-generator-1.4.4.js?v=2.0.0"></script>
-<script src="assets/labels.js?v=2.1.0"></script>
+<script src="assets/labels.js?v=2.2.0"></script>
 <script src="assets/crew.js?v=2.0.0"></script>
 <script src="assets/vehicles.js?v=2.0.0"></script>
 <script src="assets/intake.js?v=2.0.0"></script>
 <script src="assets/bin-management.js?v=2.0.0"></script>
 <script src="assets/workspace.js?v=2.1.0"></script>
+<script src="assets/vendor/jsQR-1.4.0.js?v=1.4.0" integrity="sha384-cZTKky7cz5Oq0xyzxf7MB8E+03uCPGEe6K+lSuL2ozIvIaDDEhBkA8CmFyncqXwm" crossorigin="anonymous"></script>
+<script src="assets/barcode.js?v=2.2.0"></script>
+<script src="assets/label-templates.js?v=2.2.0"></script>
+<script src="assets/reconciliation.js?v=2.2.0"></script>
+<script src="assets/library.js?v=2.2.0"></script>
 <script src="assets/vendor/supabase-js-2.119.2.js?v=2.0.0"></script>
-<script src="assets/auth.js?v=2.1.0"></script>
+<script src="assets/auth.js?v=2.2.0"></script>
 <script src="assets/bootstrap.js?v=2.0.0"></script>
 </body>
 </html>

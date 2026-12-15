@@ -1,3 +1,5 @@
+> V2.2: See [current workflows and printing limitations](barcode-counts-library.md) for camera scanning, four bin-label copies, exact 2×1 part labels, templates and saved counts. The earlier handoff below is retained as implementation history.
+
 # Bin, part, and label UX refinement
 
 This refinement extends the V1.3.0 crew-workflow PR on

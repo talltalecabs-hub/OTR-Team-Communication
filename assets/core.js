@@ -202,6 +202,8 @@ let activeOperationalFormKey = "";
 function renderPortalScreen(id){
   if(typeof portalGuardScreen==="function"&&!portalGuardScreen(id,"replace"))return false;
   if(id==="inventoryWorkspace"){openLegacyAddInventory({historyMode:"replace"});return false;}
+  if(id!=="barcodeHome"&&typeof stopBarcodeCamera==="function")stopBarcodeCamera();
+  if(!['inventoryAdd','inventoryIntakeReview','binCreate','signIn'].includes(id)&&typeof clearBarcodeCreationContext==='function')clearBarcodeCreationContext(null,{force:true});
   document.body.dataset.screen=id;
   const target=document.getElementById(id);
   if(!target){

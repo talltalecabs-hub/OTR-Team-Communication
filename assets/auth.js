@@ -1,14 +1,14 @@
 // Supabase Auth owns credentials and refresh tokens. Only the tab session is
 // retained; inventory drafts stay on the server. Roles are verified by the API.
 const portalAuth={client:null,session:null,role:'public',passwordChangeRequired:false,ready:false,pending:null,resuming:false,busy:false,generation:0,refresh:null};
-const portalProtectedScreens={adminAssistant:'admin',adminSubmissions:'admin',admin:'admin',adminVehicles:'admin',adminVehicleEdit:'admin',inventoryManagement:'staff',inventoryItemManagement:'staff',inventoryEdit:'staff',inventoryAdd:'staff',inventoryWorkspace:'staff',inventoryIntakeReview:'staff',inventoryBinDelete:'staff',inventoryEventHistory:'staff',labelAssistantHome:'staff',binCreate:'staff',binAssignPart:'staff',partTag:'staff'};
+const portalProtectedScreens={adminAssistant:'admin',adminSubmissions:'admin',admin:'admin',adminVehicles:'admin',adminVehicleEdit:'admin',inventoryManagement:'staff',inventoryItemManagement:'staff',inventoryEdit:'staff',inventoryAdd:'staff',inventoryWorkspace:'staff',inventoryIntakeReview:'staff',inventoryBinDelete:'staff',inventoryEventHistory:'staff',labelAssistantHome:'staff',binCreate:'staff',binAssignPart:'staff',partTag:'staff',inventoryQuantity:'staff',labelTemplates:'staff',binReconciliation:'staff',teamLibrary:'staff'};
 const portalProtectedEntries={
   admin:['openAdminAssistant','openFormSubmissions','loadAdminSubmissions','exportData','clearData','openVehicleAdmin','editVehicleAdmin'],
-  staff:['openAddInventoryInBin','addAnotherInventoryPart','openAddInventory','openLegacyAddInventory','openInventoryItemManagement','openInventoryVerify','openInventoryWorkspace','copyInventoryToWorkspace','openInventoryEventHistory','openLabelAssistant','openCreateBin','openAssignPartToBin','openPartTag','openDeleteInventoryBin','openBinManagement']
+  staff:['openAddInventoryInBin','addAnotherInventoryPart','openAddInventory','openLegacyAddInventory','openInventoryItemManagement','openInventoryVerify','openInventoryWorkspace','copyInventoryToWorkspace','openInventoryEventHistory','openLabelAssistant','openCreateBin','openAssignPartToBin','openPartTag','openDeleteInventoryBin','openBinManagement','openInventoryQuantity','barcodeCreatePart','barcodeCreateBin','openBarcodeLink','openLabelTemplates','openBinCount','resumeBinCount','openTeamLibrary','libraryOpenThread','libraryOpenEdit']
 };
 const portalProtectedMutations={
   admin:['saveVehicleAdmin','toggleVehicleAdmin'],
-  staff:['saveInventoryCompatibility','changeInventoryStockCategory','saveInventoryNotes','persistInventoryPatch','saveInventoryVerification','markInventoryNeedsReview','markInventoryNotFound','addInventoryItem','retryLegacyInventoryAddition','completeLegacyInventoryAddition','saveBinCartLocation','insertInventoryBin','createInventoryBin','assignSelectedPartToBin','ensurePartTagId','preparePartTag','workspaceQueue','workspaceFlush','workspaceCreateCard','workspaceCopyPendingInventory','workspaceDuplicateCard','workspaceCommitCard','workspaceFinishCommit','workspaceArchiveCard','workspaceRestoreCard','workspaceUploadPhotos','workspaceAttachFiles','workspaceIntakeFiles','confirmInventoryAddition','saveInventoryPartName','saveInventoryBinName','deleteInventoryBin']
+  staff:['saveInventoryCompatibility','changeInventoryStockCategory','saveInventoryNotes','persistInventoryPatch','saveInventoryVerification','markInventoryNeedsReview','markInventoryNotFound','addInventoryItem','retryLegacyInventoryAddition','completeLegacyInventoryAddition','saveBinCartLocation','insertInventoryBin','createInventoryBin','assignSelectedPartToBin','ensurePartTagId','preparePartTag','workspaceQueue','workspaceFlush','workspaceCreateCard','workspaceCopyPendingInventory','workspaceDuplicateCard','workspaceCommitCard','workspaceFinishCommit','workspaceArchiveCard','workspaceRestoreCard','workspaceUploadPhotos','workspaceAttachFiles','workspaceIntakeFiles','confirmInventoryAddition','saveInventoryPartName','saveInventoryBinName','deleteInventoryBin','saveInventoryQuantity','saveBarcodeLink','barcodeFinishCreation','retryBarcodeLabelPreparation','saveLabelTemplate','startBinCount','saveBinCountObservation','applyBinCount','rebaseBinCount','cancelBinCount','excludeBinCountObservation','runBinCountOperation','retryBinCountOperation','libraryCreateResource','libraryCreatePost','libraryCreateComment','librarySaveEdit','libraryRemoveResource','libraryRemoveDiscussion','libraryPublishUpload']
 };
 function portalHasRole(required='staff'){
   return portalAuth.ready&&!portalAuth.passwordChangeRequired&&portalAuth.session?.access_token&&portalAuth.session.expires_at*1000>Date.now()&&(portalAuth.role==='admin'||required==='staff'&&portalAuth.role==='staff');
@@ -23,11 +23,11 @@ function portalRequestRole(url,method){
   const path=url.pathname.split('/rest/v1/')[1];
   if(path!==undefined){
     if(path==='submissions')return method==='POST'?'public':'admin';
-    if(['rpc/use_inventory_part','rpc/portal_access','rpc/inventory_tag_links'].includes(path))return 'public';
+    if(['rpc/use_inventory_part','rpc/portal_access','rpc/inventory_tag_links','rpc/inventory_barcode_links'].includes(path))return 'public';
     if(method==='GET'&&['inventory_items','inventory_bins','inventory_carts','vehicles'].includes(path))return 'public';
     return path==='rpc/save_vehicle_registry'||path==='vehicles'||path==='vehicle_registry_events'?'admin':'staff';
   }
-  if(url.pathname.startsWith('/storage/v1/')&&url.pathname.includes('otr-inventory-workspace'))return 'staff';
+  if(url.pathname.startsWith('/storage/v1/')&&['otr-inventory-workspace','otr-team-library'].some(bucket=>url.pathname.includes(bucket)))return 'staff';
   return 'public';
 }
 async function portalFetch(resource,options={}){
@@ -128,6 +128,12 @@ async function submitPortalPasswordChange(event){
   finally{portalAuth.busy=false;button.disabled=false;}
 }
 function clearProtectedPortalState(){
+  if(typeof clearFastMoveState==='function')clearFastMoveState();
+  if(typeof resetBarcodeState==='function')resetBarcodeState();
+  if(typeof clearBinCountState==='function')clearBinCountState();
+  if(typeof clearLabelTemplateState==='function')clearLabelTemplateState();
+  if(typeof libraryClearState==='function')libraryClearState();
+  if(typeof clearInventoryQuantityState==='function')clearInventoryQuantityState();
   if(typeof workspace!=='undefined'){
     for(const timer of workspace.timers.values())clearTimeout(timer);
     workspace.pending.clear();workspace.timers.clear();workspace.errors.clear();workspace.rows.clear();workspace.photos.clear();workspace.selected=null;workspace.ready=false;
@@ -140,6 +146,7 @@ function clearProtectedPortalState(){
 }
 async function refreshPortalAccess(session){
   const generation=++portalAuth.generation;
+  const previousRole=portalAuth.role;
   const changedUser=portalAuth.session?.user?.id&&portalAuth.session.user.id!==session?.user?.id;
   const retainVerifiedRole=portalAuth.ready&&portalAuth.session?.user?.id&&portalAuth.session.user.id===session?.user?.id;
   if(changedUser)clearProtectedPortalState();
@@ -164,6 +171,8 @@ async function refreshPortalAccess(session){
     }
   }
   if(generation!==portalAuth.generation)return;
+  const lostRole=({public:0,staff:1,admin:2}[portalAuth.role]||0)<({public:0,staff:1,admin:2}[previousRole]||0);
+  if(lostRole)clearProtectedPortalState();
   portalAuth.ready=true;renderPortalAuth();
   if(!session){clearProtectedPortalState();const active=document.querySelector('.screen.active')?.id;if(portalProtectedScreens[active]||active==='changePassword')showScreen('home',{historyMode:'replace'});return;}
   if(portalAuth.passwordChangeRequired){
@@ -175,6 +184,7 @@ async function refreshPortalAccess(session){
   if(portalProtectedScreens[active]&&!portalHasRole(portalProtectedScreens[active])){
     clearProtectedPortalState();requestPortalSignIn({screen:active,required:portalProtectedScreens[active]},{historyMode:'replace'});return;
   }
+  if(lostRole&&portalProtectedScreens[active])showScreen('home',{historyMode:'replace'});
   await resumePortalIntent();
 }
 async function resumePortalIntent(){
@@ -184,6 +194,10 @@ async function resumePortalIntent(){
     if(intent.itemKey)currentInventoryItem=findInventoryItem(intent.itemKey)||currentInventoryItem;
     if(intent.binKey)currentInventoryBin=findInventoryBin(intent.binKey)||currentInventoryBin;
     if(intent.action)await window[intent.action](...(intent.args||[]));
+    else if(intent.screen==='labelTemplates')await openLabelTemplates();
+    else if(intent.screen==='teamLibrary')await openTeamLibrary();
+    else if(intent.screen==='binReconciliation')await openBinCount(intent.binKey||currentInventoryBin?.id);
+    else if(intent.screen==='inventoryQuantity')await openInventoryQuantity();
     else showScreen(intent.screen||'inventoryManagement',{historyMode:'replace'});
   }finally{portalAuth.resuming=false;}
 }

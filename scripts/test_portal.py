@@ -522,6 +522,10 @@ class Backend:
                 elif request.method == "PATCH":
                     item_id = query.get("id", [""])[0].removeprefix("eq.")
                     item = self.find_item(item_id)
+                    expected_updated = query.get("updated_at", [""])[0]
+                    if expected_updated.startswith("eq.") and item.get("updated_at") != expected_updated[3:]:
+                        route.fulfill(status=200, content_type="application/json", body="[]", headers={"access-control-allow-origin": "*"})
+                        return
                     before = copy.deepcopy(item)
                     item.update(copy.deepcopy(data))
                     old_quantity, new_quantity = before.get("quantity"), item.get("quantity")
@@ -607,11 +611,12 @@ def assert_handlers(page):
     assert not missing, missing
 
 
-def assert_label_pdf(page, filename, width, height):
+def assert_label_pdf(page, filename, width, height, pages=1):
     pdf = page.pdf(path=str(OUTPUT / filename), prefer_css_page_size=True, print_background=True)
-    assert len(re.findall(rb"/Type\s*/Page\b", pdf)) == 1, filename
+    assert len(re.findall(rb"/Type\s*/Page\b", pdf)) == pages, filename
     boxes = re.findall(rb"/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]", pdf)
     assert boxes and all(abs(float(w) - width) <= .6 and abs(float(h) - height) <= .6 for w, h in boxes), (filename, boxes)
+    return pdf
 
 
 def assert_no_request(backend, action):
@@ -653,7 +658,7 @@ def sign_in(page,who):
 
 def v2_auth_checks(page,backend):
     page.goto(base_url);page.wait_for_function('vehicleRegistryReady && portalAuth.ready')
-    expected=['Visit Driver’s Lounge','Inventory','Feedback','Post-Event Crew Questionnaire','Report a Problem','Leave an Idea','Work in the Shop']
+    expected=['Visit Driver’s Lounge','Inventory','Feedback','Post-Event Crew Questionnaire','Report a Problem','Leave an Idea','Work in the Shop','Team Library']
     assert page.locator('#home .home-stack strong').all_text_contents()==expected
     assert page.locator('.brand h1').inner_text()=='Team Portal'
     assert 'TEAM COMMUNICATIONS' not in page.inner_text('#home')
@@ -672,7 +677,7 @@ def v2_auth_checks(page,backend):
         assert page.locator('#'+screen+'.active').count()==1
         assert not page.locator('#signIn.active').count()
     page.evaluate('openInventoryAssistant()')
-    page.locator('#inventoryHome .bigbtn').nth(1).click();page.wait_for_selector('#signIn.active')
+    page.get_by_role('button',name='Inventory Management',exact=False).first.click();page.wait_for_selector('#signIn.active')
     before=copy.deepcopy(backend.items);attempts=len(backend.attempts)
     for name in page.evaluate('Object.values(portalProtectedMutations).flat()'):
         page.evaluate('(name)=>window[name]()',name)
@@ -872,11 +877,11 @@ def run_checks(page, backend):
     page.locator("#homeInventoryButton").click()
     page.wait_for_selector("#inventoryHome.active")
     landing = page.locator("#inventoryHome .bigbtn").all_text_contents()
-    assert len(landing) == 2, landing
-    assert "Mobile Inventory Search" in landing[0] and "Inventory Management" in landing[1], landing
+    assert len(landing) == 3, landing
+    assert "Mobile Inventory Search" in landing[0] and any("Barcode" in item for item in landing) and any("Inventory Management" in item for item in landing), landing
     for hidden_action in ["Backstock", "Search All Inventory", "Add Inventory Item", "Label & Bin Assistant"]:
         assert not any(text.strip().startswith(hidden_action) for text in landing)
-    page.locator("#inventoryHome .bigbtn").nth(1).click()
+    page.get_by_role("button",name="Inventory Management",exact=False).first.click()
     page.wait_for_selector("#signIn.active")
     sign_in(page,"staff")
     page.wait_for_selector("#inventoryManagement.active")
@@ -1304,15 +1309,15 @@ def run_checks(page, backend):
     assert page.locator("#labelPrintCanvas .part-tag-face").count() == 1
     assert page.locator("#labelPrintCanvas .part-fold-sheet, #labelPrintCanvas .rotate").count() == 0
     dimensions = page.locator("#labelPrintCanvas").bounding_box()
-    assert abs(dimensions["width"] - 50*96/25.4) < .5 and abs(dimensions["height"] - 25*96/25.4) < .5
+    assert abs(dimensions["width"] - 192) < .5 and abs(dimensions["height"] - 96) < .5
     face = page.locator("#labelPrintCanvas .part-tag-face")
     human_text = face.inner_text()
     assert human_text and human_text == human_text.upper(), human_text
     assert face.locator(".part-tag-qr svg").count() == 1
     assert face.locator(".part-tag-qr").get_attribute("data-scan-value")==added["tag_id"]
     assert face.get_attribute("data-tag-id") == added["tag_id"]
-    assert "25×50 mm" in page.locator("#labelPrintButton").inner_text()
-    assert_label_pdf(page, "part-label-50x25mm.pdf", 50*72/25.4, 25*72/25.4)
+    assert "2×1" in page.locator("#labelPrintButton").inner_text()
+    assert_label_pdf(page, "part-label-2x1.pdf", 144, 72)
     tag = added["tag_id"]
     before_tag_events = len(backend.events)
     page.evaluate("preparePartTag()")
@@ -1337,26 +1342,27 @@ def run_checks(page, backend):
     human_text = lineage_face.inner_text()
     assert human_text == human_text.upper() and "CENTER CONTROL ARM BUSHING" in human_text
     assert "E92-A" in human_text and "E92-002" in human_text
-    assert "UNCOUNTED" in human_text and not re.search(r"QTY\s+0(?:\D|$)", human_text), human_text
+    assert not re.search(r"QTY\s+0(?:\D|$)", human_text), human_text
     assert "L249" not in human_text and "IMG_LINEAGE" not in human_text and ".XLSX" not in human_text, human_text
     assert lineage_face.locator(".part-tag-qr").get_attribute("data-scan-value")=="TAG-E92-002-L249-C599823B"
     page.locator("#labelPrintCanvas").screenshot(path=str(OUTPUT/"part-label-small.png"))
     assert backend.item("E92-002-L249") == lineage_before_label
     assert backend.item("E92-002-L249")["source_metadata"]["source_row"] == 249
-    assert_label_pdf(page, "lineage-part-label-50x25mm.pdf", 50*72/25.4, 25*72/25.4)
+    assert_label_pdf(page, "lineage-part-label-2x1.pdf", 144, 72)
     page.evaluate('openBinLabel("E92-002")')
-    assert page.locator("#labelPrintCanvas .bin-label-sheet").count() == 1
+    assert page.locator("#labelPrintCanvas .bin-label-sheet").count() == 4
     assert page.locator("#labelPrintCanvas .part-tag-face").count() == 0
     assert "4×6" in page.locator("#labelPrintButton").inner_text()
     dimensions = page.locator("#labelPrintCanvas").bounding_box()
-    assert dimensions["width"] == 384 and dimensions["height"] == 576
-    assert_label_pdf(page, "bin-label-4x6.pdf", 288, 432)
+    assert dimensions["width"] == 384
+    assert page.locator("#labelPrintCanvas .label-copy").count() == 4
+    assert_label_pdf(page, "bin-label-4x6.pdf", 288, 432, pages=4)
     options=page.locator("#labelMediaSelect option").evaluate_all("els=>els.map(e=>e.value)")
-    assert options == ["inch4x6", "metric25x50", "metric150x100"]
+    assert set(options) == {"inch4x6", "inch2x1", "metric25x50", "metric150x100"}
     for media, width, height in [("metric25x50",50*72/25.4,25*72/25.4),("metric150x100",150*72/25.4,100*72/25.4)]:
         before_media_events=len(backend.events)
         page.select_option("#labelMediaSelect",media)
-        assert_label_pdf(page,f"bin-label-{media}.pdf",width,height)
+        assert_label_pdf(page,f"bin-label-{media}.pdf",width,height,pages=4)
         assert len(backend.events)==before_media_events
     page.select_option("#labelMediaSelect","inch4x6")
     page.evaluate('openPartTag("E92-002-L249")')
@@ -1501,7 +1507,7 @@ def run_checks(page, backend):
                 pending_use_navigation="PASS", read_only_activity_history="PASS",
                 management_and_fast_move="PASS", ledger_events=len(backend.events), successful_inventory_requests=len(backend.writes),
                 submissions_and_offline_queue="PASS", exact_bin_contents="PASS", current_bin_search_single_column="PASS",
-                direct_notes_and_not_found="PASS", part_uppercase_label="PASS", three_label_media_sizes="PASS", preserved_4x6_bin_label="PASS")
+                direct_notes_and_not_found="PASS", part_uppercase_label="PASS", four_label_media_sizes="PASS", preserved_4x6_bin_label="PASS")
 
 
 def simplified_inventory_creation_checks(page,backend):
@@ -1645,7 +1651,14 @@ def simplified_inventory_creation_checks(page,backend):
     assert 'E92-008' not in page.locator('#binResults').inner_text()
 
 
-backend = Backend()
+from test_barcode_upgrade import UpgradeBackendMixin, run_upgrade_checks
+
+
+class UpgradeBackend(UpgradeBackendMixin, Backend):
+    pass
+
+
+backend = UpgradeBackend()
 server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=str(ROOT)))
 threading.Thread(target=server.serve_forever, daemon=True).start()
 base_url = f"http://127.0.0.1:{server.server_address[1]}"
@@ -1662,6 +1675,7 @@ try:
         page.on("pageerror", lambda error: runtime_errors.append(str(error)))
         page.on("dialog", lambda dialog: (alerts.append(dialog.message), dialog.accept()))
         result = run_checks(page, backend)
+        result.update(run_upgrade_checks(browser, base_url, UpgradeBackend, sign_in, assert_label_pdf, assert_handlers, OUTPUT))
         assert not runtime_errors, runtime_errors
         assert not backend.errors, backend.errors
         result.update(runtime_errors=runtime_errors, backend_errors=backend.errors, artifacts=str(OUTPUT))

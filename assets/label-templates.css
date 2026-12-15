@@ -1,0 +1,35 @@
+.label-output-controls,.label-template-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#labelPrintControls{margin:0 0 18px}
+.label-print-canvas,.label-print-canvas.part-label-canvas{height:auto;overflow:visible;box-shadow:none;background:transparent}
+.label-copy{width:var(--label-width);height:var(--label-height);box-sizing:border-box;background:#fff;color:#000;margin:0 0 18px;box-shadow:0 10px 26px #0002;overflow:hidden}
+.label-copy:last-child{margin-bottom:0}
+@media screen{.label-copy:not(:first-child){display:none}.label-copy:first-child{margin-bottom:0}}
+.part-tag-details{font-size:6pt;font-weight:700;line-height:1.15;margin-top:.025in;overflow-wrap:anywhere}
+.label-template-footer{font-size:6pt;line-height:1.15;margin-top:.03in;overflow-wrap:anywhere}
+.large-label-canvas .part-tag-details,.large-label-canvas .label-template-footer{font-size:10pt;margin-top:.08in}
+.label-copy .bin-label-note{flex-shrink:0}
+.label-copy .bin-label-id{font-size:calc(32pt * var(--label-font-scale,1))}
+.label-copy .bin-label-system{font-size:calc(22pt * var(--label-font-scale,1))}
+.small-label-canvas .bin-label-id{font-size:calc(14pt * var(--label-font-scale,1))}
+.small-label-canvas .bin-label-system{font-size:calc(6.5pt * var(--label-font-scale,1))}
+.metric-label-canvas .bin-label-id{font-size:calc(28pt * var(--label-font-scale,1))}
+.metric-label-canvas .bin-label-system{font-size:calc(18pt * var(--label-font-scale,1))}
+.large-label-canvas .part-tag-face.has-qr{position:relative;padding-right:34mm}
+.large-label-canvas .part-tag-qr{right:5mm;top:auto;bottom:6mm;width:27mm}
+.large-label-canvas .part-tag-qr svg{width:27mm;height:27mm}
+.label-copy .part-tag-face{padding:var(--label-margin,1.5mm)}
+.small-label-canvas .part-tag-face.has-qr{padding-right:19mm}
+.small-label-canvas .part-tag-qr .label-scan-id{display:block;line-height:1.15}
+.large-label-canvas .part-tag-face{padding:5mm}
+.label-copy .part-tag-name{min-width:0}
+.label-template-grid input,.label-template-grid select{min-width:0;width:100%}
+#labelTemplateForm fieldset{border:1px solid var(--border);border-radius:14px;margin:20px 0;padding:16px}
+#labelTemplateForm legend{padding:0 8px;font-weight:700}
+@page otr-part-inch{size:2in 1in;margin:0}
+@media(max-width:520px){.label-template-grid{grid-template-columns:1fr}.label-output-controls{gap:10px}.label-output-controls select{font-size:15px}}
+@media print{
+  html,body{height:auto!important;overflow:visible!important}
+  #labelPrintCanvas{height:auto!important;overflow:visible!important;break-inside:auto!important}
+  .label-copy{width:var(--label-width);height:var(--label-height);margin:0!important;padding:0;box-shadow:none;break-inside:avoid;break-after:page;page:otr-label-output}
+  .label-copy:last-child{break-after:auto}
+}
