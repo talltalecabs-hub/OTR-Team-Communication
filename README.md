@@ -1,4 +1,4 @@
-> **V2.2 prepared update:** Barcode scan/create, four 4×6 bin labels or one exact 2×1 part label, saved bin counts, destination selection for Fast Move, direct quantity edits, shared templates and a private Team Library. See [workflows, tests and pending rollout setup](docs/barcode-counts-library.md). Direct Bluetooth printing awaits actual printer models; production migrations are not applied by this branch.
+> **V2.2 live:** Barcode scan/create, four 4×6 bin labels or one exact 2×1 part label, saved bin counts, destination selection for Fast Move, direct quantity edits, shared templates and a private Team Library. See [workflows, tests and the production rollout record](docs/barcode-counts-library.md). Supabase changes were installed on 2026-12-15. Direct Bluetooth printing awaits actual printer models.
 
 # OTR Team Portal
 
@@ -14,11 +14,11 @@ Read [V2 auth, preservation and rollout](docs/v2-auth-rollout.md) before deploym
 
 ## Preserved production work
 
-The verified starting main is V1.3.4 at `90610eb61d4a96b587bffaad339b8a544c628e46`. V2 retains:
+The verified starting main for V2.2 was V2.1.0 at `f7b8cd373225710085b6f97d6fd2edcb4fecc059`. The release retains:
 
 - The exact vehicle registry, Phoenix #69x’s stable identity, and administrative add/edit/remove/restore history.
 - Mobile/Backstock stock, independent chassis Cart A/B groups, parent/sub-bin inheritance, reserved `000` loose-stock bins, and editable chassis-series Bin IDs.
-- Shared inventory drafts/photos/positions, duplicate/move cards, Add Another Part, Add/Replace/Separate intake, bin retirement and editable part/bin names.
+- Historical shared drafts/photos and printed tag links, Add Another Part, Add/Replace/Separate intake, bin retirement and editable part/bin names. The whiteboard UI remains retired.
 - Multi-chassis compatibility with one shared count, null/uncounted quantities, source units and workbook provenance.
 - Initials on inventory changes, immutable audit history, atomic/idempotent Use Part and full/partial moves.
 - 4×6-inch, exact 2×1-inch, 25×50-mm and 150×100-mm label presets and stable printed identities.

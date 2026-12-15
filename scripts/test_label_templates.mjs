@@ -25,6 +25,11 @@ try{
     grant execute on function auth.uid(),otr_portal_internal.portal_role(),otr_portal_internal.require_role(text) to anon,authenticated;`);
   await db.query("insert into auth.users values($1,'staff'),($2,'admin'),($3,'public')",[staff,other,outsider]);
   await db.exec(sql);
+  const optimization=readdirSync(new URL('supabase/migrations/',root)).find(file=>file.endsWith('_label_template_policy_initplan.sql'));
+  assert.ok(optimization,'Expected the template policy optimization migration');
+  await db.exec(readFileSync(new URL('supabase/migrations/'+optimization,root),'utf8'));
+  const policy=(await db.query("select with_check from pg_policies where schemaname='public' and tablename='label_templates' and policyname='Staff create label template versions'")).rows[0];
+  assert.match(policy.with_check,/select\s+auth\.uid\(\)/i);
   const key=randomUUID(),request=randomUUID();
   await assert.rejects(()=>save(null,key,0,request));await assert.rejects(()=>save(outsider,key,0,request));
   const saved=await save(staff,key,0,request);assert.equal(saved.revision,1);assert.equal(Number(saved.width_mm),50.8);assert.equal(saved.config.margin_mm,1.5);
