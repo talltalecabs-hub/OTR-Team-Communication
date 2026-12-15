@@ -24,6 +24,7 @@ const alerts=[],requests=[];let active='inventoryItemManagement';
 const context=vm.createContext({console,document:{getElementById:element,querySelector:()=>({id:active})},inventoryData:records,inventoryBackendReady:true,
   inventoryInitials:id=>element(id).value.trim().toUpperCase(),inventoryOperationId:()=> '55555555-5555-4555-8555-555555555555',inventoryEventHeaders:actor=>({'x-otr-initials':actor}),
   portalHasRole:()=>true,loadInventory:async()=>{},findInventoryItem:key=>records.find(r=>[r.id,r.local_key].includes(key)),
+  inventoryItemIsActive:item=>Boolean(item)&&!['Archived','Merged'].includes(item.status),
   inventoryMatchesSearch:(item,q)=>[item.item_name,item.inventory_code].join(' ').toLowerCase().includes(q),
   inventoryStockCategoryLabel:item=>item.stock_category||'Mobile',inventoryQuantityLabel:item=>item.quantity===null?'Uncounted':`${item.quantity} ${item.quantity_unit||'pcs'}`,
   inventoryItemLocationLabel:item=>item.stock_category==='Backstock'?'Backstock':item.cart_code||'Unassigned',

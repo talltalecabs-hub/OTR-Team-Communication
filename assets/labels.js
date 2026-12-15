@@ -152,25 +152,43 @@ function setupInventoryPlacement(prefix,item=null){
   select.value=[...select.options].some(option=>option.value===previous)?previous:"Unassigned";
   if(!item && document.getElementById(prefix+"StockCategory").value==="Backstock") select.value="Backstock";
   refreshInventoryPlacementBins(prefix,item?.inventory_bin_id||"");
+  if(prefix==="add")changeAddInventoryBin();
 }
 function refreshInventoryPlacementBins(prefix,selectedBin=null){
   const select=document.getElementById(prefix+"BinId");
   const previous=selectedBin??select.value;
   const platform=inventoryPlacementPlatform(prefix);
   const location=document.getElementById(prefix+"Location").value;
-  const bins=inventoryBins.filter(bin=>bin.status!=="Archived"&&bin.model===platform && ((selectedBin && bin.id===selectedBin) || isLooseInventoryBin(bin) || (location==="Backstock" ? !bin.cart_location : binCartLocationLabel(bin)===location)));
+  const bins=inventoryBins.filter(bin=>bin.status!=="Archived"&&bin.model===platform && (prefix==="add" || (selectedBin && bin.id===selectedBin) || isLooseInventoryBin(bin) || (location==="Backstock" ? !bin.cart_location : binCartLocationLabel(bin)===location)));
   select.innerHTML='<option value="">Unassigned bin</option>'+bins.map(bin=>`<option value="${escapeHtml(bin.id)}">${escapeHtml(bin.bin_code)}${isLooseInventoryBin(bin)?" — Loose / bulky items":""}</option>`).join("");
   select.value=bins.some(bin=>bin.id===previous)?previous:"";
 }
 function changeInventoryPlacement(prefix){
-  document.getElementById(prefix+"StockCategory").value=document.getElementById(prefix+"Location").value==="Backstock"?"Backstock":"Mobile";
+  const location=document.getElementById(prefix+"Location").value;
+  document.getElementById(prefix+"StockCategory").value=location==="Backstock"?"Backstock":"Mobile";
+  if(prefix==="add"){
+    const bin=findInventoryBin(document.getElementById("addBinId").value);
+    if(bin&&!isLooseInventoryBin(bin)&&(location==="Backstock"?Boolean(bin.cart_location):binCartLocationLabel(bin)!==location))document.getElementById("addBinId").value="";
+  }
   refreshInventoryPlacementBins(prefix);
 }
 function changeInventoryAssignment(prefix){
   const location=document.getElementById(prefix+"Location");
   if(document.getElementById(prefix+"StockCategory").value==="Backstock") location.value="Backstock";
   else if(location.value==="Backstock") location.value="Unassigned";
+  if(prefix==="add"){changeInventoryPlacement(prefix);return;}
   refreshInventoryPlacementBins(prefix);
+}
+function changeAddInventoryBin(){
+  const location=document.getElementById("addLocation");
+  const category=document.getElementById("addStockCategory");
+  const bin=findInventoryBin(document.getElementById("addBinId").value);
+  if(bin&&!isLooseInventoryBin(bin)){
+    location.value=binCartCode(bin)||(category.value==="Backstock"&&!bin.cart_location?"Backstock":"Unassigned");
+  }else if(!bin){
+    location.value=category.value==="Backstock"?"Backstock":"Unassigned";
+  }
+  category.value=location.value==="Backstock"?"Backstock":"Mobile";
 }
 function inventoryPlacementPatch(prefix){
   const location=document.getElementById(prefix+"Location").value;
@@ -352,10 +370,10 @@ function binBaseCode(){
 }
 function nextBinCode(base){
   if(!base)return "";
-  const used=inventoryBins.map(bin=>String(bin.bin_code||"")).filter(code=>code.startsWith(`${base}-`))
-    .map(code=>code.slice(base.length+1).match(/^(\d{3,})(?:-[A-Z]+)?$/)?.[1])
-    .map(Number).filter(value=>Number.isSafeInteger(value)&&value>=0);
-  return `${base}-${String((used.length?Math.max(...used):0)+1).padStart(3,"0")}`;
+  const used=new Set(inventoryBins.filter(bin=>bin.status!=="Archived").map(bin=>String(bin.bin_code||""))
+    .filter(code=>code.startsWith(`${base}-`)).map(code=>code.slice(base.length+1).match(/^(\d{3,})(?:-[A-Z]+)?$/)?.[1]).map(Number));
+  let next=1;while(used.has(next))next+=1;
+  return `${base}-${String(next).padStart(3,"0")}`;
 }
 function editProposedBinCode(){
   binCodeAutomatic=false;
@@ -432,7 +450,9 @@ async function openLabelAssistant(){
   await Promise.all([loadInventoryBins(),loadInventoryCarts()]);
 }
 
+let binCreateSubmission=null;
 function resetCreateBinForm(){
+  binCreateSubmission=null;
   binCodeAutomatic=true;binCodeSeries="";binCreateRequestId=inventoryOperationId();
   ["binMake","binModel","binSystem","binSubsystem","binCartLocation"].forEach(id=>{
     const field=document.getElementById(id);
@@ -448,6 +468,7 @@ function resetCreateBinForm(){
 }
 
 async function openCreateBin(){
+  if(binCreateSubmission){showScreen("binCreate");return;}
   if(typeof clearBarcodeCreationContext==='function')clearBarcodeCreationContext();
   await loadInventoryBins();
   resetCreateBinForm();
@@ -456,86 +477,69 @@ async function openCreateBin(){
 }
 
 async function insertInventoryBin(payload,initials,retry=true,allowRenumber=true){
-  const response=await portalFetch(`${SUPABASE_URL}/rest/v1/inventory_bins`,{
-    method:"POST",
-    headers:{...inventoryEventHeaders(initials),"Prefer":"return=representation"},
-    body:JSON.stringify(payload)
-  });
-  if(response.ok){
-    const rows=await response.json();
-    if(!rows?.[0]?.id) throw new Error("The bin save could not be confirmed. Refresh the registry.");
-    return rows[0];
-  }
-  if(response.status===409){
-    if(!await loadInventoryBins())throw new Error("Refresh the bin registry before retrying.");
-    const previous=inventoryBins.find(bin=>bin.id===payload.id);
-    if(previous)return previous;
-    if(retry&&allowRenumber){
-      const next=nextBinCode(binSeriesPrefix(payload.model));
-      return insertInventoryBin({...payload,bin_code:next,qr_value:`OTR:BIN:${next}`},initials,false,true);
+  try{
+    return await intakeRequest('create_or_reuse_inventory_bin',{p_bin:payload,p_request_id:payload.id,p_actor_initials:initials},initials);
+  }catch(error){
+    if(error.status===409&&retry&&allowRenumber){
+      if(!await loadInventoryBins())throw new Error('Refresh the bin registry before retrying.');
+      const code=nextBinCode(binSeriesPrefix(payload.model));
+      const updated={...payload,bin_code:code,qr_value:`OTR:BIN:${code}`};
+      if(binCreateSubmission)binCreateSubmission.payload=updated;
+      document.getElementById('binCodePreview').value=code;
+      return insertInventoryBin(updated,initials,false,true);
     }
-    throw new Error("That Bin ID is already registered. Choose another ID or use the next available number.");
+    throw error;
   }
-  const message=await response.text();
-  throw new Error(`Bin insert failed: ${response.status} ${message}`);
 }
-
 async function createInventoryBin(){
   if(binCreatePending)return;
-  const initials=inventoryInitials("binCreateInitials");if(!initials)return;
-  const make=document.getElementById("binMake").value;
-  const chosenModel=document.getElementById("binModel").value;
-  const model=chosenModel==="M235 / M235iR"?"F22":chosenModel;
-  const system=document.getElementById("binSystem").value;
-  if(!make||!model||!system){alert("Choose make, chassis and system first.");return;}
-  const base=binSeriesPrefix(model);
-  const automatic=binCodeAutomatic;
-  let code=document.getElementById("binCodePreview").value.trim().toUpperCase();
-  const payload={id:binCreateRequestId||(binCreateRequestId=inventoryOperationId()),make,make_prefix:BIN_MAKE_PREFIX[make]||"X",model,system,
-    subsystem:document.getElementById("binSubsystem").value||null,
-    location:document.getElementById("binLocation").value.trim()||null,
-    cart_location:document.getElementById("binCartLocation").value||null,
-    description:document.getElementById("binDescription").value.trim()||null,
-    label_format:"4x6",status:"Active"};
-  const controls=[...document.querySelectorAll("#binCreate input,#binCreate select,#binCreate textarea,#binCreate button")];
-  const barcodeIntent=typeof barcodePendingCreation==='undefined'?null:barcodePendingCreation;
-  let savedBin=null,wasAlreadySaved=false;
+  let submission=binCreateSubmission;
+  if(!submission){
+    const initials=inventoryInitials('binCreateInitials');if(!initials)return;
+    const make=document.getElementById('binMake').value;
+    const chosenModel=document.getElementById('binModel').value,model=chosenModel==='M235 / M235iR'?'F22':chosenModel;
+    const system=document.getElementById('binSystem').value;
+    if(!make||!model||!system){alert('Choose make, chassis and system first.');return;}
+    if(!await loadInventoryBins()){alert('The shared bin registry is unavailable. Refresh before creating a bin.');return;}
+    const base=binSeriesPrefix(model),automatic=binCodeAutomatic;
+    let code=automatic?nextBinCode(base):document.getElementById('binCodePreview').value.trim().toUpperCase();
+    const match=(code.startsWith(`${base}-`)?code.slice(base.length+1):'').match(/^(\d+)(?:-([A-Z]+))?$/);
+    if(!match||!Number.isSafeInteger(Number(match[1]))||Number(match[1])<1){alert(`Use the established format, such as ${base}-023. Bin 000 is reserved for loose stock.`);return;}
+    const number=String(Number(match[1])).padStart(3,'0');code=`${base}-${number}${match[2]?'-'+match[2]:''}`;
+    const registered=inventoryBins.find(bin=>bin.bin_code.toUpperCase()===code);
+    if(registered&&registered.status!=='Archived'){alert('That Bin ID is already active. Choose another ID or use the next available number.');return;}
+    const parent=match[2]?inventoryBins.find(bin=>bin.bin_code===`${base}-${number}`&&bin.status!=='Archived'):null;
+    if(match[2]&&!parent){alert('Create the numbered parent bin before adding a lettered sub-bin.');return;}
+    const payload={id:binCreateRequestId||(binCreateRequestId=inventoryOperationId()),make,make_prefix:BIN_MAKE_PREFIX[make]||'X',model,system,
+      subsystem:document.getElementById('binSubsystem').value||null,location:document.getElementById('binLocation').value.trim()||null,
+      cart_location:parent?parent.cart_location:document.getElementById('binCartLocation').value||null,parent_bin_id:parent?.id||null,
+      description:document.getElementById('binDescription').value.trim()||null,label_format:'4x6',status:'Active',bin_code:code,qr_value:`OTR:BIN:${code}`};
+    document.getElementById('binCodePreview').value=code;
+    submission={payload,initials,automatic,barcodeIntent:typeof barcodePendingCreation==='undefined'?null:barcodePendingCreation};
+    binCreateSubmission=submission;
+  }
+  const controls=[...document.querySelectorAll('#binCreate input,#binCreate select,#binCreate textarea,#binCreate button')];
   binCreatePending=true;controls.forEach(control=>control.disabled=true);
   try{
-    try{
-    if(!await loadInventoryBins())throw new Error("The shared bin registry is unavailable. Refresh before creating a bin.");
-    const alreadySaved=inventoryBins.find(bin=>bin.id===payload.id);
-    if(alreadySaved){savedBin=alreadySaved;wasAlreadySaved=true;}
-    else{
-    if(automatic)code=nextBinCode(base);
-    const suffix=code.startsWith(`${base}-`)?code.slice(base.length+1):"";
-    const match=suffix.match(/^(\d+)(?:-([A-Z]+))?$/);
-    if(!match||!Number.isSafeInteger(Number(match[1]))||Number(match[1])<1)throw new Error(`Use the established format, such as ${base}-023. Bin 000 is reserved for loose stock.`);
-    const canonicalNumber=String(Number(match[1])).padStart(3,"0");
-    code=`${base}-${canonicalNumber}${match[2]?"-"+match[2]:""}`;
-    if(inventoryBins.some(bin=>bin.bin_code.toUpperCase()===code))throw new Error("That Bin ID is already registered. Choose another ID or use the next available number.");
-    if(match[2]){
-      const parent=inventoryBins.find(bin=>bin.bin_code===`${base}-${canonicalNumber}`);
-      if(!parent)throw new Error("Create the numbered parent bin before adding a lettered sub-bin.");
-      payload.parent_bin_id=parent.id;
-    }
-    document.getElementById("binCodePreview").value=code;
-    const saved=await insertInventoryBin({...payload,bin_code:code,qr_value:`OTR:BIN:${code}`},initials,true,automatic);
+    const saved=await insertInventoryBin(submission.payload,submission.initials,true,submission.automatic);
+    if(!saved?.id)throw new Error('The bin save could not be confirmed.');
     const index=inventoryBins.findIndex(bin=>bin.id===saved.id);if(index>=0)inventoryBins[index]=saved;else inventoryBins.push(saved);
-    inventoryBins.sort(compareInventoryBins);savedBin=saved;
+    inventoryBins.sort(compareInventoryBins);currentInventoryBin=saved;
+    if(binCreateSubmission!==submission)return;
+    binCreateSubmission=null;
+    const sameForm=document.getElementById('binCreate').classList.contains('active')&&binCreateRequestId===submission.payload.id;
+    if(sameForm&&submission.barcodeIntent?.type==='bin'&&submission.barcodeIntent===barcodePendingCreation){
+      try{if(await barcodeFinishCreation('bin',saved,submission.initials))return;}
+      catch(error){showPortalNavNotice(`Bin ${saved.bin_code} saved. Reopen it to prepare its label.`);}
     }
-    }catch(error){console.error(error);alert(error.message||"The bin save could not be confirmed. Refresh before retrying.");return;}
-    currentInventoryBin=savedBin;
-    const sameForm=document.getElementById("binCreate").classList.contains("active")&&binCreateRequestId===payload.id;
-    // Label/alias failures occur after a confirmed save. They must never restart
-    // insertion or report that a successfully created physical bin was not saved.
-    if(sameForm&&barcodeIntent?.type==='bin'&&barcodeIntent===barcodePendingCreation&&typeof barcodeFinishCreation==='function'){
-      try{if(await barcodeFinishCreation('bin',savedBin,initials))return;}
-      catch(error){console.error(error);showPortalNavNotice(`Bin ${savedBin.bin_code} saved. Its label could not be prepared; use Print Bin Label to retry.`);}
-    }
-    if(sameForm)await openBinDetail(savedBin.bin_code,"replace");
-    else showPortalNavNotice(`Bin ${savedBin.bin_code} ${wasAlreadySaved?'was already created':'created'}.`);
-  }finally{binCreatePending=false;controls.forEach(control=>control.disabled=false);}
+    if(sameForm)await openBinDetail(saved.id,'replace');else showPortalNavNotice(`Bin ${saved.bin_code} saved.`);
+  }catch(error){
+    if(error.status)binCreateSubmission=null;
+    alert(error.message+(error.status?'':' Retry Create Bin confirms the same request without creating another bin.'));
+  }finally{
+    binCreatePending=false;
+    controls.forEach(control=>control.disabled=Boolean(binCreateSubmission)&&!control.matches('button'));
+  }
 }
 
 function findInventoryBin(key){
@@ -802,7 +806,7 @@ async function openAssignPartToBin(binKey="",itemKey=""){
 function renderAssignPartMatches(){
   const wrap=document.getElementById("assignPartMatches");if(!wrap)return;
   const q=(document.getElementById("assignPartSearch")?.value||"").trim().toLowerCase();
-  const rows=inventoryData.filter(item=>item.status!=="Merged"&&(!fastMoveSourceBinId||String(item.inventory_bin_id||"")===String(fastMoveSourceBinId))&&inventoryMatchesSearch(item,q)).slice(0,40);
+  const rows=inventoryData.filter(item=>inventoryItemIsActive(item)&&(!fastMoveSourceBinId||String(item.inventory_bin_id||"")===String(fastMoveSourceBinId))&&inventoryMatchesSearch(item,q)).slice(0,40);
   wrap.innerHTML=rows.length?rows.map(item=>`<button type="button" class="inventory-card" onclick="selectPartForBin('${escapeHtml(String(item.local_key)).replace(/'/g,"&#39;")}')">
     <strong>${escapeHtml(item.item_name||"Unnamed item")}</strong>
     <div class="meta"><span class="qty">Qty ${escapeHtml(inventoryQuantityLabel(item))}</span> • ${escapeHtml(inventoryStockCategoryLabel(item))} • ${escapeHtml(item.platform||"Unassigned")}</div>
@@ -818,7 +822,7 @@ function clearFastMovePart(){
 function selectPartForBin(key){
   if(binAssignmentPending)return false;
   const item=findInventoryItem(key);
-  if(!item||item.status==="Merged"||(fastMoveSourceBinId&&String(item.inventory_bin_id||"")!==String(fastMoveSourceBinId)))return false;
+  if(!inventoryItemIsActive(item)||(fastMoveSourceBinId&&String(item.inventory_bin_id||"")!==String(fastMoveSourceBinId)))return false;
   currentBinAssignmentItem=item;resetFastMoveDestination(item);
   document.getElementById("assignPartSelected").innerHTML=`<strong>${escapeHtml(item.item_name||"Unnamed item")}</strong><div class="meta">Available: ${escapeHtml(inventoryQuantityLabel(item))} • ${escapeHtml(item.platform||"Unassigned chassis")}</div><div class="meta inventory-card-bin">From: ${escapeHtml(inventoryItemLocationLabel(item))} • BIN ${escapeHtml(inventoryItemBinDisplayLabel(item))}</div>${fastMovePartLocked?'':'<button class="secondary" type="button" onclick="clearFastMovePart()">Choose a Different Part</button>'}`;
   document.getElementById("assignPartQty").value=item.quantity===null?"":Math.max(1,Number(item.quantity||1));

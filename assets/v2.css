@@ -138,5 +138,3 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var
 }
 @media(prefers-reduced-motion:reduce){#home .home-action{transition:none}#home .home-action:hover{transform:none}}
 @media print{body{background:#fff}.app{padding:0}}
-
-body[data-portal-role="staff"] .public-inventory-notes,body[data-portal-role="admin"] .public-inventory-notes{display:none}

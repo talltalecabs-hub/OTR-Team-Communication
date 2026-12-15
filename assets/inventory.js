@@ -142,26 +142,11 @@ function changeAddInventoryPlatform(){
   setupInventoryPlacement("add");
   renderInventoryCompatibility("add",document.getElementById("addPlatform").value,extra);
 }
-async function saveInventoryCompatibility(){
-  if(inventoryPatchPending||!document.getElementById("inventoryDetail").classList.contains("active"))return;
-  const item=inventoryDetailDisplayedItem();if(!item)return;
-  const initials=inventoryInitials("inventoryDetailInitials");if(!initials)return;
-  const compatibility=selectedInventoryCompatibility("detail",item.platform);
-  const renderId=inventoryDetailRenderId;
-  const controls=[...document.querySelectorAll("#detailCompatibleChassis input,#saveInventoryCompatibility,#inventoryDetailInitials")].map(input=>[input,input.disabled]);
-  controls.forEach(([input])=>input.disabled=true);
-  try{
-    const saved=await persistInventoryPatch(item,{compatibility},initials);if(!saved)return;
-    applyInventoryCachedPatch(item,{compatibility});renderInventoryResults();
-    if(renderId===inventoryDetailRenderId&&document.getElementById("inventoryDetail").classList.contains("active")){
-      document.getElementById("inventoryDetailInitials").value="";
-      document.getElementById("inventoryDetailNoteStatus").textContent="Compatible chassis saved. Stock quantity and physical location are unchanged.";
-    }
-  }finally{controls.forEach(([input,disabled])=>input.disabled=disabled);}
-}
+async function saveInventoryCompatibility(){return openInventoryItemManagement();}
 
+function inventoryItemIsActive(item){return Boolean(item)&&!["Archived","Merged"].includes(item.status);}
 function inventoryMatchesPlatform(item){
-  return (inventoryFilter==="ALL"||inventoryCompatibleChassis(item).includes(canonicalInventoryChassis(inventoryFilter)))&&
+  return inventoryItemIsActive(item) && (inventoryFilter==="ALL"||inventoryCompatibleChassis(item).includes(canonicalInventoryChassis(inventoryFilter)))&&
     (inventoryStockCategory==="ALL"||inventoryStockCategoryLabel(item)===inventoryStockCategory)&&
     (inventoryCartFilter==="ALL"||inventoryItemLocationLabel(item)===inventoryCartFilter);
 }
@@ -257,92 +242,23 @@ function openInventoryDetail(key,historyMode="push",justAdded=false){
       ${imported ? `<div class="seed-note"><strong>Imported record — not independently physically verified.</strong><br>Original: “${escapeHtml(item.original_item_text||item.item_name)}” • ${item.original_quantity===null ? "Uncounted" : escapeHtml(inventoryQuantityLabel({...item,quantity:item.original_quantity??item.quantity}))} • ${escapeHtml(item.original_location||item.location||"Unknown location")}</div>` : ""}
       ${item.source_metadata?.label_text ? `<div class="seed-note"><strong>Physical label:</strong> ${escapeHtml(item.source_metadata.label_text)}<br>Note: ${escapeHtml(item.source_metadata.label_note||"—")}<br>Photo: ${escapeHtml(item.source_metadata.source_photo||"—")} • Label date: ${escapeHtml(item.source_metadata.label_date||"—")}${item.source_metadata.review?`<br>${escapeHtml(item.source_metadata.review)}`:""}</div>` : ""}
       <div class="actions">
-        <button class="primary" type="button" onclick="openUsePart()" ${item.quantity===0?"disabled":""}>Use Part</button>
+        ${item.status==="Archived"?'<p role="status"><strong>This part has been deleted.</strong> Its history and barcode are preserved. Restore it in Inventory Management before use.</p>':'<button class="primary" type="button" onclick="openUsePart()" '+(item.quantity===0?"disabled":"")+'>Use Part</button>'}
         <button class="secondary" type="button" onclick="openInventoryItemManagement()">Inventory Management</button>
-        <button id="inventoryDetailEditQuantity" class="secondary requires-staff" type="button" onclick="openInventoryQuantity()">Edit Quantity</button>
-        <button id="inventoryDetailNotFound" class="danger requires-staff" type="button" onclick="markInventoryNotFound('inventoryDetailInitials')">Not Found</button>
       </div>
       <div class="public-inventory-notes"><h3>Notes</h3><p>${escapeHtml(item.notes||'No notes recorded.')}</p></div>
-      <div class="requires-staff">
-      <label for="inventoryDetailName">Part Name</label><input id="inventoryDetailName" maxlength="200" value="${escapeHtml(item.item_name||'')}" />
-      <button id="inventoryNameSave" class="secondary" type="button" onclick="saveInventoryPartName()">Save Part Name</button><p id="inventoryNameStatus" class="small" role="status"></p>
-      <h3>Compatible chassis</h3><div id="detailCompatibleChassis" class="compatibility-options"></div>
-      <p class="small">One stock record and one quantity, available under every checked chassis. Cart and bin stay unchanged.</p>
-      <button id="saveInventoryCompatibility" class="secondary" type="button" onclick="saveInventoryCompatibility()">Save Compatible Chassis</button>
-      <label for="inventoryDetailNotes">Notes</label>
-      <textarea id="inventoryDetailNotes" data-inventory-key="${escapeHtml(String(item.local_key))}" rows="4" placeholder="Part condition, fitment, or crew notes...">${escapeHtml(item.notes||"")}</textarea>
-      <label for="inventoryDetailInitials">Initials</label>
-      <input id="inventoryDetailInitials" class="inventory-initials" type="text" maxlength="8" autocapitalize="characters" autocomplete="off" required placeholder="Required for name, Notes, compatibility or Not Found" />
-      <div class="actions"><button id="inventoryDetailSaveNotes" class="secondary" type="button" onclick="saveInventoryNotes()">Save Notes</button></div>
-      <p id="inventoryDetailNoteStatus" class="small" role="status" aria-live="polite"></p></div>
+      <div class="public-inventory-compatibility"><h3>Compatible chassis</h3><p>${escapeHtml(inventoryCompatibleChassis(item).join(" / ")||"Unassigned")}</p></div>
     </div>`;
-  renderInventoryCompatibility("detail",item.platform,inventoryCompatibleChassis(item));
-  prepareInventoryNameEditor(item);
+  wrap.dataset.itemId=item.id;
   showScreen("inventoryDetail",{historyMode});
 }
-function inventoryDetailDisplayedItem(){
-  const key=document.getElementById("inventoryDetailNotes")?.dataset.inventoryKey;
-  return key?findInventoryItem(key):null;
-}
+function inventoryDetailDisplayedItem(){return findInventoryItem(document.getElementById("inventoryDetailWrap")?.dataset.itemId);}
 function applyInventoryCachedPatch(item,patch){
   Object.assign(item,patch);
   const latest=inventoryData.find(row=>row.id===item.id);
   if(latest && latest!==item) Object.assign(latest,patch);
   if(currentInventoryItem?.id===item.id && currentInventoryItem!==item && currentInventoryItem!==latest) Object.assign(currentInventoryItem,patch);
 }
-async function saveInventoryNotes(){
-  const screen=document.getElementById("inventoryDetail");
-  if(!screen?.classList.contains("active") || inventoryNotesPending || inventoryPatchPending) return;
-  const item=inventoryDetailDisplayedItem();
-  if(!item) return;
-  const initials=inventoryInitials("inventoryDetailInitials");
-  if(!initials) return;
-  const input=document.getElementById("inventoryDetailNotes");
-  const initialsInput=document.getElementById("inventoryDetailInitials");
-  const save=document.getElementById("inventoryDetailSaveNotes");
-  const notFound=document.getElementById("inventoryDetailNotFound");
-  const status=document.getElementById("inventoryDetailNoteStatus");
-  const renderId=inventoryDetailRenderId;
-  const patch={notes:input.value.trim()||null};
-  if(patch.notes===(item.notes||null)){
-    status.textContent="No note changes to save.";
-    return;
-  }
-  inventoryNotesPending=true;
-  for(const control of [input,initialsInput,save,notFound]) control.disabled=true;
-  save.textContent="Saving Notes...";
-  status.textContent="Saving notes...";
-  try{
-    const saved=await persistInventoryPatch(item,patch,initials);
-    if(!saved){
-      if(renderId===inventoryDetailRenderId) status.textContent="Notes could not be confirmed. Refresh before retrying.";
-      return;
-    }
-    applyInventoryCachedPatch(item,patch);
-    renderInventoryResults();
-    if(renderId===inventoryDetailRenderId && screen.classList.contains("active")){
-      input.value=patch.notes||"";
-      input.defaultValue=input.value;
-      status.textContent="Notes saved.";
-      initialsInput.value="";
-    }else{
-      // A reload/reopen may have replaced this item's form while the write ran.
-      // Refresh an untouched form, while preserving any newer unsaved note.
-      const shown=inventoryDetailDisplayedItem();
-      const freshInput=document.getElementById("inventoryDetailNotes");
-      if(shown?.id===item.id && freshInput && freshInput.value===freshInput.defaultValue){
-        freshInput.value=patch.notes||"";
-        freshInput.defaultValue=freshInput.value;
-      }
-      showPortalNavNotice("Notes saved.");
-    }
-  }finally{
-    inventoryNotesPending=false;
-    // Restore only these captured controls; a newly opened part has its own form.
-    for(const control of [input,initialsInput,save,notFound]) control.disabled=false;
-    save.textContent="Save Notes";
-  }
-}
+async function saveInventoryNotes(){return openInventoryItemManagement();}
 function inventoryLocationBinHtml(item,clickable=false){
   const location=escapeHtml(inventoryItemLocationLabel(item));
   const bin=escapeHtml(inventoryItemBinDisplayLabel(item));
@@ -353,6 +269,7 @@ function inventoryLocationBinHtml(item,clickable=false){
 function openInventoryItemManagement(historyMode="push"){
   const item=currentInventoryItem;
   if(!item) return;
+  if(item.status==="Archived")return renderArchivedPartManagement(item,historyMode);
   document.getElementById("inventoryItemManagementWrap").innerHTML=`
     <h2 class="sectiontitle">${escapeHtml(item.item_name||"Inventory Item")}</h2>
     <div class="card">
@@ -362,14 +279,16 @@ function openInventoryItemManagement(historyMode="push"){
       <label for="inventoryActionInitials">Initials</label>
       <input id="inventoryActionInitials" class="inventory-initials" type="text" maxlength="8" autocapitalize="characters" autocomplete="off" required placeholder="Required for changes" />
       <div class="actions">
-        <button id="inventoryManagementEditQuantity" class="primary" type="button" onclick="openInventoryQuantity()">Edit Quantity</button>
+        <button id="inventoryManagementEditPart" class="primary" type="button" onclick="openEditInventoryPart()">Edit Part</button>
+        <button id="inventoryManagementEditQuantity" class="secondary" type="button" onclick="openInventoryQuantity()">Edit Quantity</button>
         <button class="secondary" type="button" onclick="openInventoryVerify()">Verify / Correct</button>
         <button class="secondary" type="button" onclick="openAssignPartToBin('', '${escapeHtml(String(item.local_key)).replace(/'/g,"&#39;")}')">Fast Move / Placement</button>
         <button class="secondary" type="button" onclick="changeInventoryStockCategory('${inventoryStockCategoryLabel(item)==="Mobile"?"Backstock":"Mobile"}')">Move to ${inventoryStockCategoryLabel(item)==="Mobile"?"Backstock":"Mobile"}</button>
         <button class="secondary" type="button" onclick="markInventoryNeedsReview()">Needs Review</button>
         <button class="danger" type="button" onclick="markInventoryNotFound()">Not Found</button>        <button class="secondary" type="button" onclick="openPartTag('${escapeHtml(String(item.local_key)).replace(/'/g,"&#39;")}')">Print Part Tag</button>
       </div>
-      <p class="small">Enter initials here for flag and stock-category changes. Placement, count, and tag changes ask for initials on their own screen.</p>
+      <div class="actions"><button id="inventoryManagementDeletePart" class="danger" type="button" onclick="deleteInventoryPart()">Delete Part</button></div>
+      <p id="partManagementStatus" class="small" role="status"></p>
     </div>`;
   showScreen("inventoryItemManagement",{historyMode});
 }
@@ -392,7 +311,7 @@ async function openInventoryQuantity(){
   await loadInventory();
   if(generation!==inventoryQuantityEdit.generation||!document.getElementById("inventoryQuantity").classList.contains("active"))return;
   const fresh=inventoryBackendReady?findInventoryItem(item.id):null;
-  if(!fresh||!fresh.updated_at){status.textContent="The current count could not be loaded. Reopen this part when connected before editing quantity.";return;}
+  if(!inventoryItemIsActive(fresh)||!fresh.updated_at){status.textContent="The current count could not be loaded. Reopen this part when connected before editing quantity.";return;}
   inventoryQuantityEdit.expectedUpdatedAt=fresh.updated_at;inventoryQuantityEdit.ready=true;
   if(currentInventoryItem?.id===fresh.id)currentInventoryItem=fresh;
   document.getElementById("inventoryQuantitySummary").innerHTML=`<h3>${escapeHtml(fresh.item_name||"Inventory item")}</h3><p>Current count: <strong>${escapeHtml(inventoryQuantityLabel(fresh))}</strong></p><p class="inventory-physical-path">${inventoryLocationBinHtml(fresh,true)}</p>`;
@@ -558,6 +477,7 @@ function addAnotherInventoryPart(){
   return bin&&bin.status!=="Archived"?openAddInventoryInBin(bin.id):openAddInventory();
 }
 async function cancelInventoryAddition(){
+  if(inventoryPartEdit){clearInventoryPartEdit();return openInventoryItemManagement("replace");}
   if(typeof clearBarcodeCreationContext==='function')clearBarcodeCreationContext('part',{force:true});
   const bin=findInventoryBin(inventoryAddBinId);
   if(bin&&bin.status!=="Archived"){
@@ -566,14 +486,16 @@ async function cancelInventoryAddition(){
   }else portalBack("inventoryManagement");
 }
 async function openLegacyAddInventory(options={}){
+  if(!options.editItem)clearInventoryPartEdit();
   if(typeof clearBarcodeCreationContext==='function')clearBarcodeCreationContext();
-  if(!inventoryBinsReady||!inventoryCartsReady) await Promise.all([loadInventoryBins(),loadInventoryCarts()]);
+  await Promise.all([loadInventoryBins(),loadInventoryCarts()]);
   const bin=options.binId?findInventoryBin(options.binId):null;
   if(options.binId&&(!bin||bin.status==="Archived")){alert("This bin is no longer available.");return;}
   inventoryAddBinId=bin?.id||null;
   inventoryAddReturnByBack=Boolean(options.returnByBack);
-  ["addItemName","addCategory","addPartNumber","addAssignedVehicle","addNotes"].forEach(id=>{const el=document.getElementById(id);if(el)el.value="";});
+  ["addItemName","addCategory","addPartNumber","addAssignedVehicle","addNotes","addPartNotes"].forEach(id=>{const el=document.getElementById(id);if(el)el.value="";});
   document.getElementById("addQty").value=1;
+  document.querySelectorAll("#addCondition option[data-legacy]").forEach(option=>option.remove());
   document.getElementById("addCondition").value="";
   document.getElementById("addInitials").value="";
   document.getElementById("addStockCategory").value=bin?"Mobile":inventoryStockCategory==="Backstock"?"Backstock":"Mobile";
@@ -587,6 +509,12 @@ async function openLegacyAddInventory(options={}){
   context.classList.toggle("hidden",!bin);
   document.getElementById("inventoryAddBack").textContent=bin?"← "+bin.bin_code:"← Inventory Management";
   toggleAddAssignedVehicle();
+  document.getElementById("inventoryAddTitle").textContent="Add Inventory Item";
+  document.getElementById("inventoryAddSubtitle").textContent="Newly entered inventory starts Verified because someone is physically entering what they found.";
+  document.getElementById("inventoryAddSave").textContent="Add to Inventory";
+  document.getElementById("inventoryPartEditStatus").textContent="";
+  document.querySelector('label[for="addQty"]').textContent="Quantity";
+  if(options.editItem)populateInventoryPartEdit(options.editItem);
   showScreen("inventoryAdd",{historyMode:options.historyMode||"push"});
   document.getElementById("addItemName").focus();
 }
@@ -597,6 +525,7 @@ function newInventoryCode(platform){
 async function addInventoryItem(){
   const addScreen=document.getElementById("inventoryAdd");
   if(!addScreen || !addScreen.classList.contains("active") || inventoryAddPending) return;
+  if(inventoryPartEdit)return saveInventoryPartEdit();
   const initials=inventoryInitials("addInitials");
   if(!initials) return;
 
@@ -609,7 +538,7 @@ async function addInventoryItem(){
 
   const condition=document.getElementById("addCondition").value;
   if(!["New","Used","Mixed"].includes(condition)){alert("Choose New, Used, or Mixed for the part condition.");document.getElementById("addCondition").focus();return;}
-  const sourceBinId=inventoryAddBinId;
+  const sourceBinId=findInventoryBin(document.getElementById("addBinId").value)?.id||null;
   const rawQuantity=document.getElementById("addQty").value.trim();
   const quantity=Number(rawQuantity);
   if(!rawQuantity || !Number.isInteger(quantity) || quantity<0){
@@ -628,7 +557,7 @@ async function addInventoryItem(){
     quantity,
     condition,
     status:quantity===0 ? "Out of Stock" : "In Stock",
-    notes:null,
+    notes:document.getElementById("addPartNotes").value.trim()||null,
     source:"Inventory Assistant V1",
     verification_status:"Verified",
     original_quantity:null,
@@ -674,7 +603,7 @@ async function completeLegacyInventoryAddition(item,initials,choice,sourceBinId=
   const barcodeIntent=typeof barcodePendingCreation==='undefined'?null:barcodePendingCreation;
   const saved=choice.mode==='separate'
     ?await intakeRequest('create_inventory_stock',{p_item:item,p_request_id:choice.request_id,p_actor_initials:initials},initials)
-    :await intakeRequest('reconcile_inventory_stock',{p_item_id:choice.existing_id,p_mode:choice.mode,p_quantity:item.quantity,p_expected_quantity:choice.expected_quantity,p_request_id:choice.request_id,p_actor_initials:initials},initials);
+    :await intakeRequest('reconcile_inventory_stock',{p_item_id:choice.existing_id,p_mode:choice.mode,p_quantity:item.quantity,p_expected_quantity:choice.expected_quantity,p_request_id:choice.request_id,p_actor_initials:initials,p_condition:item.condition},initials);
   if(!saved?.id)throw new Error('The saved inventory record was not returned.');
   inventoryLegacyPending=null;inventoryLastAddedBinId=sourceBinId;document.getElementById('legacyAddStatus')?.remove();
   const liveItem={...saved,local_key:saved.inventory_code||saved.id};

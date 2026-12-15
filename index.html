@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#111111" />
-  <title>Team Portal — V2.2.0</title>
+  <title>Team Portal — V2.3.0</title>
   <link rel="stylesheet" href="assets/styles.css?v=2.0.0" />
-  <link rel="stylesheet" href="assets/v2.css?v=2.0.1" />
+  <link rel="stylesheet" href="assets/v2.css?v=2.3.0" />
   <link rel="stylesheet" href="assets/barcode.css?v=2.2.0" />
   <link rel="stylesheet" href="assets/label-templates.css?v=2.2.0" />
   <link rel="stylesheet" href="assets/reconciliation.css?v=2.2.0" />
@@ -16,7 +16,7 @@
 <div class="app">
   <header class="topbar">
     <div class="brand"><img class="otr-brand-mark" src="assets/brand/otr-mark.svg" alt="OTR" width="250" height="71" /><h1>Team Portal</h1><p>Building winning systems with winning people.</p></div>
-    <div class="portal-header-actions"><button id="globalHomeButton" type="button" class="secondary hidden" onclick="resetAndHome()">⌂ Home</button><button id="portalSignIn" type="button" class="portal-sign-in" onclick="requestPortalSignIn()">Sign In</button><div id="portalAccount" class="portal-account hidden"><span id="portalAccountLabel"></span><span id="portalAccountEmail" class="sr-only"></span><button type="button" onclick="openPortalPasswordChange()">Change Password</button><button type="button" onclick="signOutPortal()">Sign Out</button></div></div>
+    <div class="portal-header-actions"><button id="globalHomeButton" type="button" class="secondary hidden" onclick="resetAndHome()">⌂ Home</button><button id="portalSignIn" type="button" class="portal-sign-in" onclick="requestPortalSignIn()">Sign In</button><div id="portalAccount" class="portal-account hidden"><span id="portalAccountLabel"></span><span id="portalAccountEmail" class="sr-only"></span><button type="button" onclick="openPortalInitials()">My Initials</button><button type="button" onclick="openPortalPasswordChange()">Change Password</button><button type="button" onclick="signOutPortal()">Sign Out</button></div></div>
   </header>
   <section id="home" class="screen active">
     <div class="hero home-intro"><h2>What would you like to do?</h2><p>Find inventory, record event notes, or share team feedback.</p></div>
@@ -67,13 +67,21 @@
       </button>
     </div>
     <div class="home-administrative"><span></span><button type="button" onclick="openAdminAssistant()">Administrative <span aria-hidden="true">›</span></button><span></span></div>
-    <p class="portal-version">Team Portal · V2.2.0</p>
+    <p class="portal-version">Team Portal · V2.3.0</p>
   </section>
   <section id="signIn" class="screen">
     <button class="secondary back" type="button" onclick="cancelPortalSignIn()">← Back</button>
     <div class="auth-layout"><div class="auth-panel card"><div class="auth-mark" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4M12 14v3"/></svg></div><h2 id="signInTitle" class="sectiontitle">Team Sign In</h2><p id="signInReason" class="subtitle">Sign in for team management tools. Public portal features stay open.</p>
     <form id="portalSignInForm" onsubmit="submitPortalSignIn(event)"><label for="signInEmail">Email</label><input id="signInEmail" type="email" autocomplete="username" inputmode="email" required /><label for="signInPassword">Password</label><input id="signInPassword" type="password" autocomplete="current-password" required /><p id="signInStatus" class="auth-status" role="status" aria-live="polite"></p><button id="signInSubmit" class="primary" type="submit">Sign In</button></form><button class="auth-text-button" type="button" onclick="refreshPortalAccount()">Refresh account access</button>
     <details id="adminAccessRequest" class="auth-access-request"><summary>Request Admin Access</summary><p>Tell the team why you need administrative access. A request does not grant access automatically.</p><form id="adminAccessForm" onsubmit="submitAdminAccessRequest(event)"><label for="adminAccessName">Your name</label><input id="adminAccessName" autocomplete="name" maxlength="120" required /><label for="adminAccessEmail">Your email</label><input id="adminAccessEmail" type="email" inputmode="email" autocomplete="email" maxlength="254" required /><label for="adminAccessReason">What do you need access for?</label><textarea id="adminAccessReason" maxlength="2000" rows="4" required></textarea><p id="adminAccessStatus" role="status" aria-live="polite"></p><button id="adminAccessSubmit" class="secondary" type="submit">Submit Access Request</button></form></details></div></div>
+  </section>
+  <section id="accountInitials" class="screen">
+    <button class="secondary back" type="button" onclick="portalBack('home')">← Back</button>
+    <h2 class="sectiontitle">Account Initials</h2><p id="accountInitialsReason"></p>
+    <form id="accountInitialsForm" class="card" onsubmit="savePortalInitials(event)">
+      <label for="accountInitialsValue">Your initials</label><input id="accountInitialsValue" maxlength="8" autocapitalize="characters" autocomplete="off" required />
+      <p id="accountInitialsStatus" class="small" role="status"></p><button id="accountInitialsSave" class="primary" type="submit">Save Initials</button>
+    </form>
   </section>
   <section id="changePassword" class="screen">
     <button class="secondary back" type="button" onclick="resetAndHome()">← Home</button>
@@ -425,9 +433,10 @@
 
   <section id="inventoryAdd" class="screen">
     <button id="inventoryAddBack" class="secondary back" type="button" onclick="cancelInventoryAddition()">← Inventory Management</button>
-    <h2 class="sectiontitle">Add Inventory Item</h2>
+    <h2 id="inventoryAddTitle" class="sectiontitle">Add Inventory Item</h2>
+    <p id="inventoryPartEditStatus" class="small" role="status"></p>
     <p id="inventoryAddContext" class="small hidden"></p>
-    <p class="subtitle">Newly entered inventory starts Verified because someone is physically entering what they found.</p>
+    <p id="inventoryAddSubtitle" class="subtitle">Newly entered inventory starts Verified because someone is physically entering what they found.</p>
     <div class="card">
       <div class="inventory-form-grid">
         <div class="wide">
@@ -455,12 +464,13 @@
           <input id="addCategory" placeholder="Optional" />
         </div>
         <div class="wide">
-          <label for="addLocation">Location</label>
-          <select id="addLocation" onchange="changeInventoryPlacement('add')"><option>Unassigned</option><option>Backstock</option></select>
+          <label for="addBinId">Bin ID</label><select id="addBinId" onchange="changeAddInventoryBin()"><option value="">Unassigned bin</option></select>
+          <p class="small">Use chassis-000 for radiators, rotors, and other loose items.</p>
         </div>
         <div class="wide">
-          <label for="addBinId">Bin ID</label><select id="addBinId"><option value="">Unassigned bin</option></select>
-          <p class="small">Use chassis-000 for radiators, rotors, and other loose items.</p>
+          <label for="addLocation">Location</label>
+          <select id="addLocation" onchange="changeInventoryPlacement('add')"><option>Unassigned</option><option>Backstock</option></select>
+          <p class="small">Selecting a bin fills its current location. Loose or unassigned stock can choose a location manually.</p>
         </div>
         <div>
           <label for="addStockCategory">Inventory assignment</label>
@@ -483,13 +493,14 @@
           <input id="addAssignedVehicle" placeholder="Car name, number, chassis ID..." />
         </div>
         <div class="wide">
-          <label for="addNotes">Use Case / Notes</label>
+          <label for="addNotes">Use Case</label>
           <textarea id="addNotes" placeholder="Optional"></textarea>
         </div>
+        <div class="wide"><label for="addPartNotes">Part Notes</label><textarea id="addPartNotes" placeholder="Condition, fitment, or crew notes"></textarea></div>
         <div><label for="addInitials">Initials</label><input id="addInitials" class="inventory-initials" maxlength="8" autocapitalize="characters" autocomplete="off" required /></div>
       </div>
       <div class="actions">
-        <button class="primary" type="button" onclick="addInventoryItem()">Add to Inventory</button>
+        <button id="inventoryAddSave" class="primary" type="button" onclick="addInventoryItem()">Add to Inventory</button>
       </div>
     </div>
   </section>
@@ -953,24 +964,25 @@
   </section>
 </div>
 
-<script src="assets/config.js?v=2.2.0"></script>
+<script src="assets/config.js?v=2.3.0"></script>
 <script src="assets/core.js?v=2.2.0"></script>
 <script src="assets/submissions.js?v=2.0.3"></script>
-<script src="assets/inventory.js?v=2.2.0"></script>
+<script src="assets/inventory.js?v=2.3.0"></script>
 <script src="assets/vendor/qrcode-generator-1.4.4.js?v=2.0.0"></script>
-<script src="assets/labels.js?v=2.2.0"></script>
-<script src="assets/crew.js?v=2.0.0"></script>
+<script src="assets/labels.js?v=2.3.0"></script>
+<script src="assets/crew.js?v=2.3.0"></script>
 <script src="assets/vehicles.js?v=2.0.0"></script>
-<script src="assets/intake.js?v=2.0.0"></script>
+<script src="assets/part-management.js?v=2.3.0"></script>
+<script src="assets/intake.js?v=2.3.0"></script>
 <script src="assets/bin-management.js?v=2.0.0"></script>
 <script src="assets/workspace.js?v=2.1.0"></script>
 <script src="assets/vendor/jsQR-1.4.0.js?v=1.4.0" integrity="sha384-cZTKky7cz5Oq0xyzxf7MB8E+03uCPGEe6K+lSuL2ozIvIaDDEhBkA8CmFyncqXwm" crossorigin="anonymous"></script>
-<script src="assets/barcode.js?v=2.2.0"></script>
+<script src="assets/barcode.js?v=2.3.0"></script>
 <script src="assets/label-templates.js?v=2.2.0"></script>
 <script src="assets/reconciliation.js?v=2.2.0"></script>
 <script src="assets/library.js?v=2.2.0"></script>
 <script src="assets/vendor/supabase-js-2.119.2.js?v=2.0.0"></script>
-<script src="assets/auth.js?v=2.2.0"></script>
+<script src="assets/auth.js?v=2.3.0"></script>
 <script src="assets/bootstrap.js?v=2.0.0"></script>
 </body>
 </html>
