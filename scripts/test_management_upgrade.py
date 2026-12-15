@@ -17,6 +17,8 @@ class ManagementBackendMixin:
         self.management_requests = {}
         self.lose_next_management_response = False
         self.current_event_user = None
+        self.hold_next_inventory_read = False
+        self.held_inventory_read = None
 
     def auth_user(self, who):
         user = super().auth_user(who)
@@ -60,7 +62,16 @@ class ManagementBackendMixin:
         event['actor_user_id'] = self.current_event_user
         return event
 
+    def release_inventory_read(self):
+        route=self.held_inventory_read
+        self.held_inventory_read=None
+        return super().route(route)
+
     def route(self, route):
+        if self.hold_next_inventory_read and route.request.method=='GET' and urlsplit(route.request.url).path.endswith('/inventory_items'):
+            self.hold_next_inventory_read=False
+            self.held_inventory_read=route
+            return
         path = urlsplit(route.request.url).path.rsplit('/', 1)[-1]
         if path not in ['manage_inventory_part', 'create_or_reuse_inventory_bin']:
             return super().route(route)
@@ -146,6 +157,15 @@ def run_management_checks(browser, base_url, backend_class, sign_in, assert_hand
         page.wait_for_selector('#inventoryItemManagement.active')
         assert page.evaluate('portalAccountInitials()') == 'NPH'
         assert not page.locator('#inventoryActionInitials').is_visible()
+        backend.hold_next_inventory_read=True
+        page.evaluate('void openEditInventoryPart()')
+        page.wait_for_timeout(100)
+        assert backend.held_inventory_read is not None
+        page.evaluate("showScreen('home')")
+        backend.release_inventory_read()
+        page.wait_for_timeout(100)
+        assert page.locator('#home.active').count()==1
+        page.evaluate("openInventoryDetail('E92-FLAGS');openInventoryItemManagement()")
         before = copy.deepcopy(backend.item('E92-FLAGS'))
         page.locator('#inventoryManagementEditPart').click()
         page.wait_for_selector('#inventoryAdd.active')

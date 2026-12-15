@@ -42,9 +42,9 @@ function populateInventoryPartEdit(item){
 async function openEditInventoryPart(){
   const item=currentInventoryItem;if(!inventoryItemIsActive(item))return;
   if(inventoryPartEdit?.itemId===item.id&&inventoryPartEdit.request){showScreen('inventoryAdd');return;}
-  const generation=++inventoryPartEditGeneration;
+  const generation=++inventoryPartEditGeneration,origin=document.querySelector('.screen.active')?.id;
   await loadInventory();
-  if(generation!==inventoryPartEditGeneration||!portalHasRole('staff'))return;
+  if(generation!==inventoryPartEditGeneration||!portalHasRole('staff')||document.querySelector('.screen.active')?.id!==origin||currentInventoryItem?.id!==item.id)return;
   const fresh=inventoryBackendReady?findInventoryItem(item.id):null;
   if(!inventoryItemIsActive(fresh)||!fresh.updated_at){showPortalNavNotice('Reopen this part when connected to edit the current shared entry.');return;}
   currentInventoryItem=fresh;

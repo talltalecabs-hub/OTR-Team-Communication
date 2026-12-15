@@ -12,7 +12,6 @@ let inventoryLegacyPending=null;
 let inventoryAddBinId=null;
 let inventoryAddReturnByBack=false;
 let inventoryLastAddedBinId=null;
-let inventoryNotesPending=false;
 let inventoryDetailRenderId=0;
 const inventoryQuantityEdit={itemId:null,expectedUpdatedAt:null,generation:0,busy:false,ready:false};
 
@@ -441,27 +440,15 @@ async function markInventoryNeedsReview(){
   renderInventoryResults();
   if(currentInventoryItem?.id===item.id && document.getElementById("inventoryItemManagement").classList.contains("active")) openInventoryItemManagement("replace");
 }
-async function markInventoryNotFound(fieldId="inventoryActionInitials"){
-  const fromDetail=fieldId==="inventoryDetailInitials";
-  const item=fromDetail?inventoryDetailDisplayedItem():currentInventoryItem;
-  if(!item || inventoryPatchPending) return;
-  const initials=inventoryInitials(fieldId);
-  if(!initials) return;
-  if(!confirm("Mark this imported/current record as Not Found? The history is preserved.")) return;
-  const renderId=inventoryDetailRenderId;
+async function markInventoryNotFound(){
+  const item=currentInventoryItem;
+  if(!item||inventoryPatchPending||!document.getElementById("inventoryItemManagement").classList.contains("active"))return;
+  const initials=inventoryInitials("inventoryActionInitials");if(!initials)return;
+  if(!confirm("Mark this imported/current record as Not Found? The history is preserved."))return;
   const patch={verification_status:"Not Found",status:"Missing"};
-  const saved=await persistInventoryPatch(item,patch,initials);
-  if(!saved) return;
-  applyInventoryCachedPatch(item,patch);
-  renderInventoryResults();
-  if(fromDetail){
-    if(renderId===inventoryDetailRenderId && document.getElementById("inventoryDetail").classList.contains("active")){
-      const badge=document.getElementById("inventoryDetailStatus").firstElementChild;
-      if(badge) badge.outerHTML=invBadge(item.verification_status);
-      document.getElementById("inventoryDetailInitials").value="";
-      document.getElementById("inventoryDetailNoteStatus").textContent="Marked Not Found.";
-    }else showPortalNavNotice("Inventory marked Not Found.");
-  }else if(currentInventoryItem?.id===item.id && document.getElementById("inventoryItemManagement").classList.contains("active")) openInventoryItemManagement("replace");
+  const saved=await persistInventoryPatch(item,patch,initials);if(!saved)return;
+  applyInventoryCachedPatch(item,patch);renderInventoryResults();
+  if(currentInventoryItem?.id===item.id&&document.getElementById("inventoryItemManagement").classList.contains("active"))openInventoryItemManagement("replace");
 }
 function openAddInventory(){
   return openLegacyAddInventory();
@@ -488,7 +475,9 @@ async function cancelInventoryAddition(){
 async function openLegacyAddInventory(options={}){
   if(!options.editItem)clearInventoryPartEdit();
   if(typeof clearBarcodeCreationContext==='function')clearBarcodeCreationContext();
+  const origin=document.querySelector(".screen.active")?.id;
   await Promise.all([loadInventoryBins(),loadInventoryCarts()]);
+  if(document.querySelector(".screen.active")?.id!==origin||!portalHasRole("staff"))return;
   const bin=options.binId?findInventoryBin(options.binId):null;
   if(options.binId&&(!bin||bin.status==="Archived")){alert("This bin is no longer available.");return;}
   inventoryAddBinId=bin?.id||null;

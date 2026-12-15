@@ -500,7 +500,10 @@ async function createInventoryBin(){
     const chosenModel=document.getElementById('binModel').value,model=chosenModel==='M235 / M235iR'?'F22':chosenModel;
     const system=document.getElementById('binSystem').value;
     if(!make||!model||!system){alert('Choose make, chassis and system first.');return;}
-    if(!await loadInventoryBins()){alert('The shared bin registry is unavailable. Refresh before creating a bin.');return;}
+    const formId=binCreateRequestId;binCreatePending=true;
+    const available=await loadInventoryBins();binCreatePending=false;
+    if(!document.getElementById('binCreate').classList.contains('active')||formId!==binCreateRequestId)return;
+    if(!available){alert('The shared bin registry is unavailable. Refresh before creating a bin.');return;}
     const base=binSeriesPrefix(model),automatic=binCodeAutomatic;
     let code=automatic?nextBinCode(base):document.getElementById('binCodePreview').value.trim().toUpperCase();
     const match=(code.startsWith(`${base}-`)?code.slice(base.length+1):'').match(/^(\d+)(?:-([A-Z]+))?$/);
@@ -538,7 +541,7 @@ async function createInventoryBin(){
     alert(error.message+(error.status?'':' Retry Create Bin confirms the same request without creating another bin.'));
   }finally{
     binCreatePending=false;
-    controls.forEach(control=>control.disabled=Boolean(binCreateSubmission)&&!control.matches('button'));
+    controls.forEach(control=>control.disabled=Boolean(binCreateSubmission)&&!control.matches('button.back,button[onclick="createInventoryBin()"]'));
   }
 }
 
