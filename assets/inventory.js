@@ -480,6 +480,7 @@ async function openLegacyAddInventory(options={}){
   if(document.querySelector(".screen.active")?.id!==origin||!portalHasRole("staff"))return;
   const bin=options.binId?findInventoryBin(options.binId):null;
   if(options.binId&&(!bin||bin.status==="Archived")){alert("This bin is no longer available.");return;}
+  document.getElementById("inventoryMoreDetails").open=false;
   inventoryAddBinId=bin?.id||null;
   inventoryAddReturnByBack=Boolean(options.returnByBack);
   ["addItemName","addCategory","addPartNumber","addAssignedVehicle","addNotes","addPartNotes"].forEach(id=>{const el=document.getElementById(id);if(el)el.value="";});

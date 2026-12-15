@@ -131,5 +131,71 @@ try{
     const family=await rpc('staff','create_or_reuse_inventory_bin',[{bin_code:prefix+'-986',model,make,make_prefix:makePrefix,system:'Miscellaneous'},randomUUID(),'XX']);
     assert.equal(family.bin_code,prefix+'-986');assert.equal(family.model,model);
   }
-  console.log('PASS account initials, same-record edit/CAS/retry, archive/restore guards, condition-safe intake, empty-bin reuse and audit identity');
+  // The reorder policy changes only flags/timestamps on existing empty stock.
+  await db.query("select set_config('request.jwt.claims','{}',false),set_config('request.headers','{}',false)");
+  const stockFingerprint=()=>one("select md5(string_agg((to_jsonb(i)-'reorder_flag'-'updated_at')::text,'' order by id)) hash from inventory_items i");
+  const policyBefore=await stockFingerprint();
+  const eligible=await one("select count(*)::int n from inventory_items where quantity=0 and status is distinct from 'Archived' and status is distinct from 'Merged' and not coalesce(reorder_flag,false)");
+  const ledgerBefore=await one('select count(*)::int n from inventory_events');
+  await db.exec(migration('_automatic_inventory_reorder.sql'));
+  assert.deepEqual(await stockFingerprint(),policyBefore,'Reorder initialization must never change quantities, identity, placement, condition or other metadata.');
+  assert.equal((await one('select count(*)::int n from inventory_events')).n,ledgerBefore.n+eligible.n);
+  const automatic=await rows("select * from inventory_events where operation_data->>'type'='automatic_reorder_initialization'");
+  assert.equal(automatic.length,eligible.n);
+  assert(automatic.every(e=>e.actor_initials==='SYSTEM'&&e.actor_user_id===null&&e.quantity_before===0&&e.quantity_after===0&&e.to_state.reorder_flag));
+  const consumable=await one("select * from inventory_items where quantity>=3 and status not in ('Archived','Merged') order by inventory_code limit 1");
+  await call('staff','update inventory_items set reorder_flag=false where id=$1',[consumable.id]);
+  const usedRequest=randomUUID();
+  await rpc('public','use_inventory_part',[consumable.id,'E92-HULK',1,'PUB',usedRequest]);
+  let afterUse=await one('select * from inventory_items where id=$1',[consumable.id]);
+  assert.equal(afterUse.quantity,consumable.quantity-1);assert.equal(afterUse.reorder_flag,true,'Any successful Use Part requests replenishment, even with remaining stock.');
+  const useEvents=await one('select count(*)::int n from inventory_events where request_id=$1',[usedRequest]);
+  await rpc('public','use_inventory_part',[consumable.id,'E92-HULK',1,'PUB',usedRequest]);
+  assert.deepEqual(await one('select count(*)::int n from inventory_events where request_id=$1',[usedRequest]),useEvents);
+  const lastBin=afterUse.inventory_bin_id;
+  await rpc('staff','use_inventory_part',[consumable.id,'E92-HULK',afterUse.quantity,'FAKE',randomUUID()]);
+  afterUse=await one('select * from inventory_items where id=$1',[consumable.id]);
+  assert.equal(afterUse.quantity,0);assert.equal(afterUse.reorder_flag,true);assert.equal(afterUse.inventory_bin_id,lastBin,'A depleted row retains its history/placement identity; the UI hides it.');
+  await call('staff','update inventory_items set reorder_flag=false where id=$1',[consumable.id]);
+  assert.equal((await one('select reorder_flag from inventory_items where id=$1',[consumable.id])).reorder_flag,true,'An empty record cannot silently lose its reorder flag.');
+  let refill=await change('staff',await one('select * from inventory_items where id=$1',[consumable.id]),'edit_part',{quantity:3});
+  assert.equal(refill.reorder_flag,true,'Replenishing does not clear a review flag automatically.');
+  await call('staff','update inventory_items set reorder_flag=false where id=$1',[consumable.id]);
+  assert.equal((await one('select reorder_flag from inventory_items where id=$1',[consumable.id])).reorder_flag,false);
+  refill=await one('select * from inventory_items where id=$1',[consumable.id]);
+  const corrected=await change('staff',refill,'edit_part',{quantity:0});
+  assert.equal(corrected.reorder_flag,true,'A correction to zero also requests replenishment.');
+  const unknown=await one('select * from inventory_items where quantity is null limit 1');
+  await call('staff','update inventory_items set reorder_flag=false where id=$1',[unknown.id]);
+  await rpc('public','use_inventory_part',[unknown.id,'E92-HULK',1,'PUB',randomUUID()]);
+  const unknownUsed=await one('select * from inventory_items where id=$1',[unknown.id]);
+  assert.equal(unknownUsed.quantity,null);assert.equal(unknownUsed.reorder_flag,true);
+  const zeroCreation=await rpc('staff','create_inventory_stock',[{inventory_code:'ZERO-POLICY-FIXTURE',item_name:'Empty new fixture',quantity:0,platform:'E92',stock_category:'Mobile',condition:'New',status:'Out of Stock',verification_status:'Verified'},randomUUID(),'AB']);
+  assert.equal(zeroCreation.quantity,0);assert.equal(zeroCreation.reorder_flag,true);
+  await expectRejected(call('public','update inventory_items set reorder_flag=false where id=$1',[zeroCreation.id]),/permission denied/);
+  // List-mode observations use the same shared, atomic count application.
+  await db.exec(migration('_inventory_bin_counts.sql'));
+  const countInstall=await inventorySnapshot();
+  await db.exec(migration('_bin_count_verification.sql'));
+  assert.deepEqual(await inventorySnapshot(),countInstall,'Installing count verification changes no stock.');
+  const matchedId=randomUUID(),unconfirmedId=randomUUID(),unknownId=randomUUID();
+  for(const [id,code,quantity] of [[matchedId,'COUNT-MATCHED-ENTRY',4],[unconfirmedId,'COUNT-UNCONFIRMED-ENTRY',3],[unknownId,'COUNT-UNKNOWN-ENTRY',null]]){
+    await call('staff',"insert into inventory_items(id,inventory_code,item_name,platform,quantity,inventory_bin_id,stock_category,quantity_unit) values($1,$2,$2,'E92',$3,$4,'Mobile','pcs')",[id,code,quantity,reopened.id]);
+  }
+  let count=await rpc('staff','inventory_count_start',[reopened.id,randomUUID()]);
+  count=await rpc('staff','inventory_count_observe',[count.session.id,count.session.revision,matchedId,'COUNT-MATCHED-ENTRY',4,false,randomUUID()]);
+  assert.equal((await one('select verification_status from inventory_items where id=$1',[matchedId])).verification_status,'Imported','Observation alone does not change inventory.');
+  const applyCountId=randomUUID();
+  count=await rpc('staff','inventory_count_apply',[count.session.id,count.session.revision,applyCountId,'AB']);
+  assert.equal(count.session.apply_result.changed_count,0);assert.equal(count.session.apply_result.verified_count,1);
+  const verified=await one('select * from inventory_items where id=$1',[matchedId]);
+  assert.equal(verified.quantity,4);assert.equal(verified.verification_status,'Verified');assert.equal(verified.verified_by,'AB');assert(verified.verified_at);
+  const stillUnconfirmed=await one('select * from inventory_items where id=$1',[unconfirmedId]);
+  assert.equal(stillUnconfirmed.quantity,3);assert.equal(stillUnconfirmed.verification_status,'Imported');
+  const stillUnknown=await one('select * from inventory_items where id=$1',[unknownId]);
+  assert.equal(stillUnknown.quantity,null);assert.equal(stillUnknown.verification_status,'Imported');
+  assert.equal((await one('select count(*)::int n from inventory_events where request_id=$1',[applyCountId])).n,1);
+  await rpc('staff','inventory_count_apply',[count.session.id,count.session.revision-1,applyCountId,'AB']);
+  assert.equal((await one('select count(*)::int n from inventory_events where request_id=$1',[applyCountId])).n,1,'Applying the same matching count twice creates one verification event.');
+  console.log('PASS account initials, same-record edit/CAS/retry, archive/restore guards, condition-safe intake, empty-bin reuse, automatic reorder and audit identity');
 }finally{await db.close();}

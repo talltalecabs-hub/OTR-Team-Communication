@@ -1030,19 +1030,30 @@ def run_checks(page, backend):
     assert backend.attempts[-1]["data"]["p_request_id"] == first_attempt["p_request_id"]
     page.wait_for_selector("#inventoryUseSuccess.active")
 
-    # The open-bin search only filters direct contents and keeps every row full width.
+    # Working bin contents hide known empty records but retain unknown stock.
+    page.evaluate('openBinDetail("E92-008")')
+    assert page.locator('#binContents .inventory-card').count()==1
+    assert 'Uncounted hardware' in page.inner_text('#binContents')
+    assert 'Coolant temperature sensor' not in page.inner_text('#binContents')
+    assert 'Empty coolant gasket lot' not in page.inner_text('#binContents')
+    assert backend.item('E92-KNOWN')['reorder_flag'] and backend.item('E92-ZERO')['reorder_flag']
+    assert backend.item('E92-KNOWN')['quantity']==0
+    # Simulate a later receipt before checking direct-bin search and layout.
+    backend.item('E92-KNOWN').update(quantity=3,status='In Stock')
+    page.evaluate('loadInventory()')
+    # Search only direct stocked contents, with full-width rows.
     page.evaluate('openBinDetail("E92-008")')
     assert page.locator("#binContentsSearch").is_visible()
     assert page.input_value("#binContentsSearch") == ""
     assert page.locator("#binContents").evaluate("el=>el.classList.contains('bin-contents-list')")
-    assert page.locator("#binContents .inventory-card").count() == 3
+    assert page.locator("#binContents .inventory-card").count() == 2
     direct_count = page.locator("#binDetailWrap .inventory-field").filter(has=page.locator('.k', has_text="Direct contents")).inner_text()
-    assert "3 records" in direct_count, direct_count
+    assert "2 records" in direct_count, direct_count
     for query in ["coolant temperature", "CTS-42", "E92-KNOWN", "Serviceable", "Pit lane spare", "GLANDLABELTOKEN"]:
         page.fill("#binContentsSearch", query)
         assert page.locator("#binContents .inventory-card").count() == 1, query
         assert "Coolant temperature sensor" in page.locator("#binContents").inner_text(), query
-        assert "3 records" in page.locator("#binDetailWrap .inventory-field").filter(has=page.locator('.k', has_text="Direct contents")).inner_text()
+        assert "2 records" in page.locator("#binDetailWrap .inventory-field").filter(has=page.locator('.k', has_text="Direct contents")).inner_text()
     page.fill("#binContentsSearch", "Fasteners")
     assert page.locator("#binContents .inventory-card").count() == 1
     assert "Uncounted hardware" in page.locator("#binContents").inner_text()
@@ -1052,7 +1063,7 @@ def run_checks(page, backend):
         assert "no match" in page.locator("#binContents").inner_text().lower(), query
     page.fill("#binContentsSearch", "")
     cards = page.locator("#binContents .inventory-card")
-    assert cards.count() == 3
+    assert cards.count() == 2
     boxes = [card.bounding_box() for card in cards.all()]
     contents_box = page.locator("#binContents").bounding_box()
     assert all(abs(box["x"] - contents_box["x"]) <= 1 and abs(box["width"] - contents_box["width"]) <= 1 for box in boxes), boxes
@@ -1145,6 +1156,7 @@ def run_checks(page, backend):
     page.fill("#addItemName", "New shop hose")
     page.fill("#addQty", "2")
     page.select_option("#addCondition", "New")
+    page.locator("#inventoryMoreDetails summary").click()
     page.fill("#addCategory", "Cooling")
     page.select_option("#addPlatform", "F30")
     page.locator('#addCompatibleChassis input[value="F22"]').check()
@@ -1266,7 +1278,7 @@ def run_checks(page, backend):
     page.select_option("#assignChassis", "F30")
     page.select_option("#assignPartCart", "F30-B")
     options = page.locator("#assignBinSelect option").evaluate_all("els=>els.map(e=>e.value)")
-    assert uid(240) in options and uid(242) in options and uid(241) not in options, options
+    assert all(uid(number) in options for number in [240,241,242]), options
     page.select_option("#assignBinSelect", uid(240))
     page.fill("#assignPartQty", "1")
     page.check("#assignPartReorder")
@@ -1641,6 +1653,7 @@ from test_barcode_upgrade import UpgradeBackendMixin, run_upgrade_checks
 
 
 from test_management_upgrade import ManagementBackendMixin, run_management_checks
+from test_entry_organization import run_entry_organization_checks
 
 
 class UpgradeBackend(ManagementBackendMixin, UpgradeBackendMixin, Backend):
@@ -1664,10 +1677,12 @@ try:
         page.on("pageerror", lambda error: runtime_errors.append(str(error)))
         page.on("dialog", lambda dialog: (alerts.append(dialog.message), dialog.accept()))
         result = {}
-        if os.environ.get('OTR_TEST_FOCUS')!='management':
+        if os.environ.get('OTR_TEST_FOCUS') not in ['management','entry']:
             result = run_checks(page, backend)
             result.update(run_upgrade_checks(browser, base_url, UpgradeBackend, sign_in, assert_label_pdf, assert_handlers, OUTPUT))
-        result.update(run_management_checks(browser,base_url,UpgradeBackend,sign_in,assert_handlers,OUTPUT))
+        if os.environ.get('OTR_TEST_FOCUS')!='entry':
+            result.update(run_management_checks(browser,base_url,UpgradeBackend,sign_in,assert_handlers,OUTPUT))
+        result.update(run_entry_organization_checks(browser,base_url,UpgradeBackend,sign_in,assert_handlers,OUTPUT))
         assert not runtime_errors, runtime_errors
         assert not backend.errors, backend.errors
         result.update(runtime_errors=runtime_errors, backend_errors=backend.errors, artifacts=str(OUTPUT))

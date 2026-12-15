@@ -57,12 +57,17 @@ element('assignInventoryType').value='Mobile';evaluate('refreshFastMovePlacement
 assert.equal(element('assignPartCart').value,'__CHOOSE__');
 await evaluate('assignSelectedPartToBin()');assert.equal(requests.length,0);
 element('assignChassis').value='F30';evaluate('refreshFastMovePlacement()');
-element('assignPartCart').value='F30-B';evaluate('refreshFastMoveBins()');
+assert.equal(element('assignBinSelect').disabled,false);
+// The destination bin can be chosen before any cart.
+assert.equal(element('assignPartCart').value,'__CHOOSE__');
 assert.ok(element('assignBinSelect').options.some(o=>o.value==='bin-destination'));
 assert.ok(element('assignBinSelect').options.some(o=>o.value==='bin-loose'));
 assert.ok(!element('assignBinSelect').options.some(o=>['bin-source','bin-deleted'].includes(o.value)));
 element('assignBinSelect').value='bin-destination';evaluate('refreshLooseCartAssignment()');
+assert.equal(element('assignPartCart').value,'F30-B');assert.equal(element('assignPartCart').disabled,true);
 assert.match(element('assignPartDestinationSummary').textContent,/F30-B.*F30-007/);
+element('assignBinSelect').value='bin-loose';evaluate('refreshLooseCartAssignment()');assert.equal(element('assignPartCart').disabled,false);
+element('assignBinSelect').value='bin-destination';evaluate('refreshLooseCartAssignment()');assert.equal(element('assignPartCart').disabled,true);
 element('assignPartQty').value='2';element('assignPartInitials').value='qa';
 await evaluate('assignSelectedPartToBin()');
 assert.equal(requests.length,1);
