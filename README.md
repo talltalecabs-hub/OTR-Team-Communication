@@ -1,3 +1,5 @@
+> **V2.4:** Bin-first placement with names and inherited carts, compact Add/Edit forms, shared list/scan counting, hidden empty bin stock, automatic replenishment flags and a staff Needs Ordering list. See [workflow and rollout notes](docs/inventory-entry-count-organization.md).
+
 > **V2.3:** Prefilled part editing in Management, reversible part deletion, empty-bin ID reuse, bin-driven locations, actual activity names, condition-safe intake and automatic account initials. See [workflow and rollout notes](docs/inventory-management-v2-3.md).
 
 > **V2.2 live:** Barcode scan/create, four 4×6 bin labels or one exact 2×1 part label, saved bin counts, destination selection for Fast Move, direct quantity edits, shared templates and a private Team Library. See [workflows, tests and the production rollout record](docs/barcode-counts-library.md). Supabase changes were installed on 2026-12-15. Direct Bluetooth printing awaits actual printer models.

@@ -207,15 +207,16 @@ class UpgradeBackendMixin:
                     if row['counted_quantity'] is None:
                         continue
                     item = self.find_item(row['item_id'])
-                    if item['quantity'] != row['counted_quantity']:
-                        before = copy.deepcopy(item)
-                        item['quantity'] = row['counted_quantity']
-                        item['status'] = 'Out of Stock' if item['quantity'] == 0 else 'In Stock'
-                        self.event('quantity_corrected', actor, before, item, request_id=request_id)
-                        changed += 1
+                    before = copy.deepcopy(item)
+                    different = item['quantity'] != row['counted_quantity']
+                    item['quantity'] = row['counted_quantity']
+                    item['status'] = 'Out of Stock' if item['quantity'] == 0 else 'In Stock'
+                    item.update(verification_status='Verified',verified_at='2026-12-08T12:00:00Z',verified_by=actor)
+                    self.event('quantity_corrected' if different else 'verification_changed', actor, before, item, request_id=request_id)
+                    changed += int(different)
                 session['status'] = 'applied'
                 session['apply_request_id'] = request_id
-                session['apply_result'] = dict(changed_count=changed, counted_count=len(included),
+                session['apply_result'] = dict(changed_count=changed, counted_count=len(included),verified_count=len(included),
                                                not_counted_count=len(baseline_ids) - len(included),
                                                applied_by=self.auth_user(self.api_role(request)[1])['id'],
                                                actor_initials=actor, applied_at='2026-12-08T12:00:00Z')
@@ -602,8 +603,13 @@ def fast_move_checks(page, backend):
     page.select_option('#assignInventoryType', 'Mobile')
     assert page.input_value('#assignPartCart') == '__CHOOSE__'
     page.select_option('#assignChassis', 'E92')
-    page.select_option('#assignPartCart', 'E92-B')
+    assert page.locator('#assignBinSelect').is_enabled()
     page.select_option('#assignBinSelect', next(b['id'] for b in backend.bins if b['bin_code'] == 'E92-019'))
+    assert page.input_value('#assignPartCart')=='E92-B' and page.locator('#assignPartCart').is_disabled()
+    page.select_option('#assignBinSelect', next(b['id'] for b in backend.bins if b['bin_code'] == 'E92-018-A'))
+    assert page.input_value('#assignPartCart')=='E92-A'
+    page.select_option('#assignBinSelect', next(b['id'] for b in backend.bins if b['bin_code'] == 'E92-019'))
+    assert page.input_value('#assignPartCart')=='E92-B'
     page.fill('#assignPartInitials', 'qa')
     page.evaluate('assignSelectedPartToBin()')
     page.wait_for_function('!binAssignmentPending')
@@ -852,6 +858,9 @@ def add_bin_location_checks(page, backend, output):
     # Cart A bins remain selectable while the form currently shows Cart B.
     page.select_option('#addBinId', by_code['E92-018-A']['id'])
     assert page.input_value('#addLocation') == 'E92-A'
+    assert page.locator('#addLocation').is_disabled()
+    page.select_option('#addBinId','')
+    assert page.locator('#addLocation').is_enabled()
     page.select_option('#addLocation', 'E92-B')
     assert page.input_value('#addBinId') == ''
     page.select_option('#addLocation', 'Backstock')

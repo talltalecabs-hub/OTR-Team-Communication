@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#111111" />
-  <title>Team Portal — V2.3.0</title>
-  <link rel="stylesheet" href="assets/styles.css?v=2.0.0" />
+  <title>Team Portal — V2.4.0</title>
+  <link rel="stylesheet" href="assets/styles.css?v=2.4.0" />
   <link rel="stylesheet" href="assets/v2.css?v=2.3.0" />
   <link rel="stylesheet" href="assets/barcode.css?v=2.2.0" />
   <link rel="stylesheet" href="assets/label-templates.css?v=2.2.0" />
@@ -67,7 +67,7 @@
       </button>
     </div>
     <div class="home-administrative"><span></span><button type="button" onclick="openAdminAssistant()">Administrative <span aria-hidden="true">›</span></button><span></span></div>
-    <p class="portal-version">Team Portal · V2.3.0</p>
+    <p class="portal-version">Team Portal · V2.4.0</p>
   </section>
   <section id="signIn" class="screen">
     <button class="secondary back" type="button" onclick="cancelPortalSignIn()">← Back</button>
@@ -258,10 +258,18 @@
       <button type="button" class="bigbtn live-feature" onclick="openLabelAssistant()"><strong>Bins &amp; Placement</strong><span>Review bins and carts, create bins, and print bin or part labels.</span></button>
       <button type="button" class="bigbtn live-feature" onclick="openAssignPartToBin()"><strong>Fast Move</strong><span>Choose inventory type, chassis, cart, bin, and quantity.</span></button>
       <button type="button" class="bigbtn live-feature" onclick="openLabelTemplates()"><strong>Label Templates</strong><span>Adjust layouts and stock sizes for parts, bins, and support items.</span></button>
+      <button id="inventoryNeedsOrderingButton" type="button" class="bigbtn live-feature" onclick="openInventoryOrdering()"><strong>Needs Ordering</strong><span>Review flagged stock and copy a purchasing list.</span></button>
       <button type="button" class="bigbtn live-feature" onclick="openInventoryEventHistory()"><strong>Inventory Activity</strong><span>Review who changed stock and where parts were used.</span></button>
     </div>
   </section>
 
+  <section id="inventoryOrdering" class="screen">
+    <button class="secondary back" type="button" onclick="portalBack('inventoryManagement')">← Inventory Management</button>
+    <h2 class="sectiontitle">Needs Ordering</h2><p>Review parts flagged for replenishment, including empty stock.</p>
+    <div class="ordering-filters"><div><label for="inventoryOrderingCategory">Inventory type</label><select id="inventoryOrderingCategory" onchange="renderInventoryOrdering()"><option value="ALL">Mobile and Backstock</option><option value="Mobile">Mobile</option><option value="Backstock">Backstock</option></select></div><div><label for="inventoryOrderingChassis">Chassis</label><select id="inventoryOrderingChassis" onchange="renderInventoryOrdering()"><option value="ALL">All chassis</option></select></div></div>
+    <div class="actions"><button id="inventoryOrderingCopyButton" class="primary" type="button" onclick="copyInventoryOrdering()" disabled>Copy Ordering List</button><button class="secondary" type="button" onclick="openInventoryOrdering()">Refresh Flags</button></div>
+    <p id="inventoryOrderingStatus" class="small" role="status"></p><label for="inventoryOrderingCopy" class="sr-only">Ordering list to copy</label><textarea id="inventoryOrderingCopy" class="ordering-copy hidden" readonly></textarea><div id="inventoryOrderingResults" class="ordering-list"></div>
+  </section>
   <section id="inventoryIntakeReview" class="screen">
     <button class="secondary back" type="button" onclick="portalBack('inventoryManagement')">← Back</button><div id="inventoryIntakeReviewWrap" class="card"></div>
   </section>
@@ -391,12 +399,12 @@
           </select>
         </div>
         <div class="wide">
-          <label for="invLocation">Location</label>
-          <select id="invLocation" onchange="changeInventoryPlacement('inv')"><option>Unassigned</option><option>Backstock</option></select>
+          <label for="invBinId">Bin ID</label><select id="invBinId" onchange="changeInventoryPlacementBin('inv')"><option value="">Unassigned bin</option></select>
+          <p class="small">Use the chassis-000 bin for loose or bulky items on either cart.</p>
         </div>
         <div class="wide">
-          <label for="invBinId">Bin ID</label><select id="invBinId"><option value="">Unassigned bin</option></select>
-          <p class="small">Use the chassis-000 bin for loose or bulky items on either cart.</p>
+          <label for="invLocation">Location</label>
+          <select id="invLocation" onchange="changeInventoryPlacement('inv')"><option>Unassigned</option><option>Backstock</option></select>
         </div>
         <div>
           <label for="invStockCategory">Inventory assignment</label>
@@ -439,64 +447,22 @@
     <p id="inventoryAddSubtitle" class="subtitle">Newly entered inventory starts Verified because someone is physically entering what they found.</p>
     <div class="card">
       <div class="inventory-form-grid">
-        <div class="wide">
-          <label for="addItemName">Part / Item</label>
-          <input id="addItemName" placeholder="e.g. Front wheel bearing" />
-        </div>
-        <div>
-          <label for="addPlatform">Platform</label>
-          <select id="addPlatform" onchange="changeAddInventoryPlatform()">
-            <option>E92</option><option>986 Boxster</option><option>F30</option>
-            <option>F22</option><option>M235 / M235iR</option><option>E46</option><option>Non-Race</option><option>Tow</option><option>Trailer</option>
-          </select>
-        </div>
-        <div class="wide"><label>Compatible chassis</label><div id="addCompatibleChassis" class="compatibility-options"></div><p class="small">Check every chassis this part fits. It shares one quantity across these selections.</p></div>
-        <div>
-          <label for="addQty">Quantity</label>
-          <input id="addQty" type="number" min="0" step="1" value="1" />
-        </div>
-        <div>
-          <label for="addCondition">Condition</label>
-          <select id="addCondition" required><option value="">Choose condition…</option><option>New</option><option>Used</option><option>Mixed</option></select>
-        </div>
-        <div>
-          <label for="addCategory">Part category</label>
-          <input id="addCategory" placeholder="Optional" />
-        </div>
-        <div class="wide">
-          <label for="addBinId">Bin ID</label><select id="addBinId" onchange="changeAddInventoryBin()"><option value="">Unassigned bin</option></select>
-          <p class="small">Use chassis-000 for radiators, rotors, and other loose items.</p>
-        </div>
-        <div class="wide">
-          <label for="addLocation">Location</label>
-          <select id="addLocation" onchange="changeInventoryPlacement('add')"><option>Unassigned</option><option>Backstock</option></select>
-          <p class="small">Selecting a bin fills its current location. Loose or unassigned stock can choose a location manually.</p>
-        </div>
-        <div>
-          <label for="addStockCategory">Inventory assignment</label>
-          <select id="addStockCategory" onchange="changeInventoryAssignment('add')"><option value="Mobile">Mobile Inventory</option><option value="Backstock">Backstock Inventory</option></select>
-        </div>
-        <div>
-          <label for="addPartNumber">Part Number</label>
-          <input id="addPartNumber" placeholder="Optional" />
-        </div>
-        <div>
-          <label for="addAssignment">Vehicle assignment</label>
-          <select id="addAssignment" onchange="toggleAddAssignedVehicle()">
-            <option>General Inventory</option>
-            <option>Program Spare</option>
-            <option>Specific Vehicle</option>
-          </select>
-        </div>
-        <div id="addAssignedVehicleWrap" class="wide hidden">
-          <label for="addAssignedVehicle">Specific Vehicle / Direct Spare</label>
-          <input id="addAssignedVehicle" placeholder="Car name, number, chassis ID..." />
-        </div>
-        <div class="wide">
-          <label for="addNotes">Use Case</label>
-          <textarea id="addNotes" placeholder="Optional"></textarea>
-        </div>
-        <div class="wide"><label for="addPartNotes">Part Notes</label><textarea id="addPartNotes" placeholder="Condition, fitment, or crew notes"></textarea></div>
+        <div class="wide"><label for="addItemName">Part name</label><input id="addItemName" maxlength="200" placeholder="e.g. Front wheel bearing" /></div>
+        <div><label for="addQty">Quantity</label><input id="addQty" type="number" min="0" step="1" value="1" /></div>
+        <div><label for="addCondition">Condition</label><select id="addCondition" required><option value="">Choose condition…</option><option>New</option><option>Used</option><option>Mixed</option></select></div>
+        <div><label for="addStockCategory">Inventory type</label><select id="addStockCategory" onchange="changeInventoryAssignment('add')"><option value="Mobile">Mobile Inventory</option><option value="Backstock">Backstock Inventory</option></select></div>
+        <div><label for="addPlatform">Chassis</label><select id="addPlatform" onchange="changeAddInventoryPlatform()"><option>E92</option><option>986 Boxster</option><option>F30</option><option>F22</option><option>M235 / M235iR</option><option>E46</option><option>Non-Race</option><option>Tow</option><option>Trailer</option></select></div>
+        <div class="wide"><label for="addBinId">Bin ID / Name</label><select id="addBinId" onchange="changeAddInventoryBin()"><option value="">Unassigned bin</option></select><p class="small">Use chassis-000 for radiators, rotors, and other loose items.</p></div>
+        <div class="wide"><label for="addLocation">Cart / Location</label><select id="addLocation" onchange="changeInventoryPlacement('add')"><option>Unassigned</option><option>Backstock</option></select><p id="addLocationHint" class="small">Select a bin to fill its current location.</p></div>
+        <div class="wide"><label>Fits</label><div id="addCompatibleChassis" class="compatibility-options"></div><p class="small">Check every chassis this part fits. These selections share one stock quantity.</p></div>
+        <div class="wide"><label for="addPartNotes">Notes</label><textarea id="addPartNotes" placeholder="Condition, fitment, or crew notes"></textarea></div>
+        <details id="inventoryMoreDetails" class="wide inventory-more-details"><summary>More Details</summary><div class="inventory-form-grid">
+          <div><label for="addCategory">Part category</label><input id="addCategory" placeholder="Optional" /></div>
+          <div><label for="addPartNumber">Part number</label><input id="addPartNumber" placeholder="Optional" /></div>
+          <div><label for="addAssignment">Vehicle assignment</label><select id="addAssignment" onchange="toggleAddAssignedVehicle()"><option>General Inventory</option><option>Program Spare</option><option>Specific Vehicle</option></select></div>
+          <div id="addAssignedVehicleWrap" class="wide hidden"><label for="addAssignedVehicle">Specific Vehicle / Direct Spare</label><input id="addAssignedVehicle" placeholder="Car name, number, chassis ID..." /></div>
+          <div class="wide"><label for="addNotes">Use case</label><textarea id="addNotes" placeholder="Optional"></textarea></div>
+        </div></details>
         <div><label for="addInitials">Initials</label><input id="addInitials" class="inventory-initials" maxlength="8" autocapitalize="characters" autocomplete="off" required /></div>
       </div>
       <div class="actions">
@@ -643,8 +609,8 @@
       <div class="inventory-form-grid" style="margin-top:14px">
         <div><label for="assignInventoryType">Destination inventory</label><select id="assignInventoryType" onchange="refreshFastMovePlacement()"><option>Mobile</option><option>Backstock</option></select></div>
         <div><label for="assignChassis">Destination chassis</label><select id="assignChassis" onchange="refreshFastMovePlacement()"><option value="">Choose chassis…</option></select></div>
-        <div><label for="assignPartCart">Destination cart</label><select id="assignPartCart" onchange="refreshFastMoveBins()"><option value="">Unassigned</option></select></div>
         <div><label for="assignBinSelect">Destination bin</label><select id="assignBinSelect" onchange="refreshLooseCartAssignment()"><option value="">Unassigned bin</option></select></div>
+        <div><label for="assignPartCart">Destination cart</label><select id="assignPartCart" onchange="refreshFastMoveBins()"><option value="">Unassigned</option></select><p id="assignPartCartHint" class="small">Select a bin to fill its cart.</p></div>
         <div>
           <label for="assignPartQty">Quantity to move</label>
           <input id="assignPartQty" type="number" min="1" step="1" />
@@ -964,12 +930,12 @@
   </section>
 </div>
 
-<script src="assets/config.js?v=2.3.0"></script>
+<script src="assets/config.js?v=2.4.0"></script>
 <script src="assets/core.js?v=2.2.0"></script>
 <script src="assets/submissions.js?v=2.0.3"></script>
-<script src="assets/inventory.js?v=2.3.0"></script>
+<script src="assets/inventory.js?v=2.4.0"></script>
 <script src="assets/vendor/qrcode-generator-1.4.4.js?v=2.0.0"></script>
-<script src="assets/labels.js?v=2.3.0"></script>
+<script src="assets/labels.js?v=2.4.0"></script>
 <script src="assets/crew.js?v=2.3.0"></script>
 <script src="assets/vehicles.js?v=2.0.0"></script>
 <script src="assets/part-management.js?v=2.3.0"></script>
@@ -979,10 +945,11 @@
 <script src="assets/vendor/jsQR-1.4.0.js?v=1.4.0" integrity="sha384-cZTKky7cz5Oq0xyzxf7MB8E+03uCPGEe6K+lSuL2ozIvIaDDEhBkA8CmFyncqXwm" crossorigin="anonymous"></script>
 <script src="assets/barcode.js?v=2.3.0"></script>
 <script src="assets/label-templates.js?v=2.2.0"></script>
-<script src="assets/reconciliation.js?v=2.2.0"></script>
+<script src="assets/ordering.js?v=2.4.0"></script>
+<script src="assets/reconciliation.js?v=2.4.0"></script>
 <script src="assets/library.js?v=2.2.0"></script>
 <script src="assets/vendor/supabase-js-2.119.2.js?v=2.0.0"></script>
-<script src="assets/auth.js?v=2.3.0"></script>
+<script src="assets/auth.js?v=2.4.0"></script>
 <script src="assets/bootstrap.js?v=2.0.0"></script>
 </body>
 </html>

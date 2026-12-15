@@ -19,6 +19,8 @@ class ManagementBackendMixin:
         self.current_event_user = None
         self.hold_next_inventory_read = False
         self.held_inventory_read = None
+        for item in self.items:
+            if item.get("quantity")==0 and item.get("status") not in ["Archived","Merged"]:item["reorder_flag"]=True
 
     def auth_user(self, who):
         user = super().auth_user(who)
@@ -57,6 +59,7 @@ class ManagementBackendMixin:
     def event(self, *args, **kwargs):
         after = args[3] if len(args) > 3 else kwargs.get('after')
         if after is not None:
+            if after.get('status') not in ['Archived','Merged'] and (after.get('quantity')==0 or args and args[0]=='use_part'):after['reorder_flag']=True
             after['updated_at'] = datetime.now(timezone.utc).isoformat()
         event = super().event(*args, **kwargs)
         event['actor_user_id'] = self.current_event_user
