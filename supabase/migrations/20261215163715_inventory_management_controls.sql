@@ -165,7 +165,11 @@ begin
   perform otr_portal_internal.require_role('staff');
   if p_request_id is null or jsonb_typeof(p_bin) is distinct from 'object' then raise exception 'Enter bin details and a request ID';end if;
   if char_length(v_actor) not between 1 and 8 or v_actor ~ '[[:cntrl:]]' then raise exception 'Set your account initials before making changes';end if;
-  v_prefix:=case p_bin->>'model' when '986 Boxster' then '986' when 'M235 / M235iR' then 'F22' else p_bin->>'model' end;
+  v_prefix:=case p_bin->>'model'
+    when '986 Boxster' then '986' when 'M235 / M235iR' then 'F22'
+    when 'Other BMW' then 'BMW' when 'Other Porsche' then 'POR'
+    when 'Other support' then 'SUP' when 'Other Ford' then 'FORD' when 'Other Chevrolet' then 'CHEV'
+    else coalesce(nullif(left(btrim(regexp_replace(replace(upper(btrim(p_bin->>'model')),'&','AND'),'[^A-Z0-9]+','-','g'),'-'),7),''),'GEN') end;
   if v_prefix is null or v_code is null or v_code !~ ('^'||v_prefix||'-[0-9]{3,}(-[A-Z]+)?$')
     or (substring(v_code from '-([0-9]+)')::integer)<1 then raise exception 'Use the established chassis-NNN Bin ID format; 000 is reserved';end if;
   if nullif(btrim(p_bin->>'make'),'') is null or nullif(btrim(p_bin->>'make_prefix'),'') is null or nullif(btrim(p_bin->>'system'),'') is null then raise exception 'Choose make, chassis and system';end if;

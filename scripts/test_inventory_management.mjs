@@ -121,5 +121,15 @@ try{
   await expectRejected(rpc('staff','create_or_reuse_inventory_bin',[newPayload,randomUUID(),'XX']),/active/);
   const reopenedChild=await rpc('staff','create_or_reuse_inventory_bin',[{...payload,bin_code:child.bin_code,cart_location:'A'},randomUUID(),'XX']);
   assert.equal(reopenedChild.id,child.id);assert.equal(reopenedChild.cart_location,'B','Reused child follows the current parent cart.');
+  // Non-fleet and support label families retain the established client prefixes.
+  for(const [model,prefix,make,makePrefix] of [
+    ['Other BMW','BMW','BMW','B'],['Other Porsche','POR','Porsche','P'],
+    ['Other support','SUP','Trailer / Tow','T'],['Tow','TOW','Trailer / Tow','T'],
+    ['Trailer','TRAILER','Trailer / Tow','T'],['F350','F350','Ford','F'],
+    ['Other Ford','FORD','Ford','F'],['Chevrolet','CHEVROL','Chevrolet','C'],
+    ['Other Chevrolet','CHEV','Chevrolet','C']]){
+    const family=await rpc('staff','create_or_reuse_inventory_bin',[{bin_code:prefix+'-986',model,make,make_prefix:makePrefix,system:'Miscellaneous'},randomUUID(),'XX']);
+    assert.equal(family.bin_code,prefix+'-986');assert.equal(family.model,model);
+  }
   console.log('PASS account initials, same-record edit/CAS/retry, archive/restore guards, condition-safe intake, empty-bin reuse and audit identity');
 }finally{await db.close();}

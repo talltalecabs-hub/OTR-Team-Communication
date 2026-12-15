@@ -208,6 +208,7 @@ async function resumePortalIntent(){
     if(intent.itemKey)currentInventoryItem=findInventoryItem(intent.itemKey)||currentInventoryItem;
     if(intent.binKey)currentInventoryBin=findInventoryBin(intent.binKey)||currentInventoryBin;
     if(intent.action)await window[intent.action](...(intent.args||[]));
+    else if(['inventoryWorkspace','inventoryAdd'].includes(intent.screen))await openLegacyAddInventory({historyMode:'replace'});
     else if(intent.screen==='labelTemplates')await openLabelTemplates();
     else if(intent.screen==='teamLibrary')await openTeamLibrary();
     else if(intent.screen==='binReconciliation')await openBinCount(intent.binKey||currentInventoryBin?.id);
