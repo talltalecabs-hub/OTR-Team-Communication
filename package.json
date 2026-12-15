@@ -1,0 +1,17 @@
+{
+  "name": "otros-team-portal",
+  "version": "2.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "validate": "node scripts/validate.mjs",
+    "test:barcode": "node scripts/test_barcode.mjs",
+    "test:labels": "node scripts/test_label_output.mjs",
+    "test:move": "node scripts/test_fast_move.mjs",
+    "test:sql": "node scripts/test_sql.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "supabase": "3.6.0"
+  }
+}

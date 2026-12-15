@@ -1,4 +1,4 @@
-> **V2.1 update:** Inventory creation now uses the direct Add Part form. The whiteboard and its top initials prompt are retired. Active bins provide Add Part to This Bin, and creation condition choices are New, Used, or Mixed. Existing draft/photo data and printed tag links are retained.
+> **V2.2 prepared update:** Barcode scan/create, four 4×6 bin labels or one exact 2×1 part label, saved bin counts, destination selection for Fast Move, direct quantity edits, shared templates and a private Team Library. See [workflows, tests and pending rollout setup](docs/barcode-counts-library.md). Direct Bluetooth printing awaits actual printer models; production migrations are not applied by this branch.
 
 # OTR Team Portal
 
@@ -21,7 +21,7 @@ The verified starting main is V1.3.4 at `90610eb61d4a96b587bffaad339b8a544c628e4
 - Shared inventory drafts/photos/positions, duplicate/move cards, Add Another Part, Add/Replace/Separate intake, bin retirement and editable part/bin names.
 - Multi-chassis compatibility with one shared count, null/uncounted quantities, source units and workbook provenance.
 - Initials on inventory changes, immutable audit history, atomic/idempotent Use Part and full/partial moves.
-- 4×6-inch, 25×50-mm and 150×100-mm label presets and stable printed identities.
+- 4×6-inch, exact 2×1-inch, 25×50-mm and 150×100-mm label presets and stable printed identities.
 - Feedback, operational forms, event questionnaires, device-local submission retries, and browser/back navigation.
 
 Current stock changes as the crew works. The historical 297-record/690-unit seed and 215-label F22/E92 workbook are verification fixtures, not current live counts. Never reseed production to deploy V2.

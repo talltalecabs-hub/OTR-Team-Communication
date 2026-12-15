@@ -24,9 +24,18 @@ jobs:
           python-version: "3.12"
       - name: Validate scripts, handlers and canonical inventory
         run: node scripts/validate.mjs
+      - name: Install pinned isolated database test tools
+        run: npm ci --ignore-scripts
+      - name: Check barcode pixels, printed layouts and destination moves
+        run: |
+          node scripts/test_barcode.mjs
+          node scripts/test_label_output.mjs
+          node scripts/test_fast_move.mjs
+      - name: Verify database authorization, migrations and ledger transactions
+        run: npm run test:sql
       - name: Install browser test dependencies
         run: |
-          python -m pip install --disable-pip-version-check playwright==1.55.0
+          python -m pip install --disable-pip-version-check playwright==1.55.0 PyMuPDF==1.26.6
           python -m playwright install --with-deps chromium
           python - <<'PY' >> "$GITHUB_ENV"
           from playwright.sync_api import sync_playwright

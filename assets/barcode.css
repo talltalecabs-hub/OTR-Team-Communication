@@ -1,0 +1,13 @@
+.barcode-heading p{max-width:48rem;color:var(--muted)}
+.barcode-panel{margin:20px 0}
+.barcode-input-row{display:flex;align-items:stretch;gap:10px;margin-top:8px}
+.barcode-input-row input{flex:1;min-width:0;margin:0}
+.barcode-input-row button{flex:0 0 auto}
+.barcode-camera-wrap{margin:18px 0;padding:14px;border:1px solid var(--line);border-radius:18px;background:#f5f7f4}
+.barcode-camera-wrap video{display:block;width:100%;max-height:55vh;object-fit:contain;min-height:140px;background:#172016;border-radius:12px}
+.barcode-code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;font-weight:700;padding:12px;background:var(--panel);border-radius:10px}
+.barcode-error{color:#9a291c!important}
+#barcodeUnknownActions,#barcodeLinkWrap{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
+.barcode-create-grid{margin-top:20px}
+.barcode-privacy{max-width:58rem}
+@media(max-width:480px){.barcode-input-row{flex-direction:column}.barcode-input-row button{width:100%}.barcode-camera-wrap{padding:10px}}

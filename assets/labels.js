@@ -1,5 +1,5 @@
 // ----- Inventory Label & Bin Assistant V1 -----
-// Part and bin labels support three explicit media presets.
+// Stable record identities, explicit stock sizes, and repeatable print copies.
 
 const BIN_MAKE_PREFIX={
   BMW:"B",
@@ -95,7 +95,9 @@ let binCodeAutomatic=true;
 let binCodeSeries="";
 let binCreateRequestId=null;
 let binMoveUnconfirmed=false;
-let binMoveDestinationPreset=false;
+let fastMoveSourceBinId=null;
+let fastMovePartLocked=false;
+let fastMoveOpenGeneration=0;
 
 const CART_CHASSIS_CODES={E92:"E92",F22:"F22",F30:"F30","986 Boxster":"986"};
 let inventoryCarts=[];
@@ -446,6 +448,7 @@ function resetCreateBinForm(){
 }
 
 async function openCreateBin(){
+  if(typeof clearBarcodeCreationContext==='function')clearBarcodeCreationContext();
   await loadInventoryBins();
   resetCreateBinForm();
   document.getElementById("binCreateInitials").value="";
@@ -495,11 +498,15 @@ async function createInventoryBin(){
     description:document.getElementById("binDescription").value.trim()||null,
     label_format:"4x6",status:"Active"};
   const controls=[...document.querySelectorAll("#binCreate input,#binCreate select,#binCreate textarea,#binCreate button")];
+  const barcodeIntent=typeof barcodePendingCreation==='undefined'?null:barcodePendingCreation;
+  let savedBin=null,wasAlreadySaved=false;
   binCreatePending=true;controls.forEach(control=>control.disabled=true);
   try{
+    try{
     if(!await loadInventoryBins())throw new Error("The shared bin registry is unavailable. Refresh before creating a bin.");
     const alreadySaved=inventoryBins.find(bin=>bin.id===payload.id);
-    if(alreadySaved){if(document.getElementById("binCreate").classList.contains("active"))await openBinDetail(alreadySaved.id,"replace");else showPortalNavNotice(`Bin ${alreadySaved.bin_code} was already created.`);return;}
+    if(alreadySaved){savedBin=alreadySaved;wasAlreadySaved=true;}
+    else{
     if(automatic)code=nextBinCode(base);
     const suffix=code.startsWith(`${base}-`)?code.slice(base.length+1):"";
     const match=suffix.match(/^(\d+)(?:-([A-Z]+))?$/);
@@ -515,11 +522,20 @@ async function createInventoryBin(){
     document.getElementById("binCodePreview").value=code;
     const saved=await insertInventoryBin({...payload,bin_code:code,qr_value:`OTR:BIN:${code}`},initials,true,automatic);
     const index=inventoryBins.findIndex(bin=>bin.id===saved.id);if(index>=0)inventoryBins[index]=saved;else inventoryBins.push(saved);
-    inventoryBins.sort(compareInventoryBins);currentInventoryBin=saved;
-    if(document.getElementById("binCreate").classList.contains("active"))await openBinDetail(saved.bin_code,"replace");
-    else showPortalNavNotice(`Bin ${saved.bin_code} created.`);
-  }catch(error){console.error(error);alert(error.message||"The bin save could not be confirmed. Refresh before retrying.");}
-  finally{binCreatePending=false;controls.forEach(control=>control.disabled=false);}
+    inventoryBins.sort(compareInventoryBins);savedBin=saved;
+    }
+    }catch(error){console.error(error);alert(error.message||"The bin save could not be confirmed. Refresh before retrying.");return;}
+    currentInventoryBin=savedBin;
+    const sameForm=document.getElementById("binCreate").classList.contains("active")&&binCreateRequestId===payload.id;
+    // Label/alias failures occur after a confirmed save. They must never restart
+    // insertion or report that a successfully created physical bin was not saved.
+    if(sameForm&&barcodeIntent?.type==='bin'&&barcodeIntent===barcodePendingCreation&&typeof barcodeFinishCreation==='function'){
+      try{if(await barcodeFinishCreation('bin',savedBin,initials))return;}
+      catch(error){console.error(error);showPortalNavNotice(`Bin ${savedBin.bin_code} saved. Its label could not be prepared; use Print Bin Label to retry.`);}
+    }
+    if(sameForm)await openBinDetail(savedBin.bin_code,"replace");
+    else showPortalNavNotice(`Bin ${savedBin.bin_code} ${wasAlreadySaved?'was already created':'created'}.`);
+  }finally{binCreatePending=false;controls.forEach(control=>control.disabled=false);}
 }
 
 function findInventoryBin(key){
@@ -624,7 +640,7 @@ async function openBinDetail(key,historyMode="push"){
       ${bin.description?`<p><strong>Notes:</strong> ${escapeHtml(bin.description)}</p>`:""}
       <button class="secondary" type="button" onclick="openBinManagement('${escapeHtml(bin.id)}')">Manage Bin</button>
       <details id="binManagementControls" class="requires-staff"><summary>Bin Management</summary>
-      <div class="actions"><button id="binAddPart" class="primary" type="button" onclick="openAddInventoryInBin('${escapeHtml(bin.id)}')">Add Part to This Bin</button></div>
+      <div class="actions"><button class="secondary" type="button" onclick="openBinCount(currentInventoryBin.id)">Activities / Reconcile Count</button><button id="binAddPart" class="primary" type="button" onclick="openAddInventoryInBin('${escapeHtml(bin.id)}')">Add Part to This Bin</button></div>
       <p class="small">Start a new part with this bin and its location already selected.</p>
       <label for="binDisplayName">Bin Name</label><input id="binDisplayName" maxlength="120" value="${escapeHtml(inventoryBinDisplayName(bin))}" />
       <button id="binNameSave" class="secondary" type="button" onclick="saveInventoryBinName()">Save Bin Name</button><p id="binNameStatus" class="small" role="status"></p>
@@ -637,7 +653,7 @@ async function openBinDetail(key,historyMode="push"){
         ${!isLooseInventoryBin(bin)?'<button class="danger" type="button" onclick="openDeleteInventoryBin()">Delete Bin…</button>':""}
         <button class="primary" type="button" onclick="saveBinCartLocation()" ${isLooseInventoryBin(bin)||bin.parent_bin_id?"disabled":""}>Save Cart Location</button>
         <button class="primary" type="button" onclick="openBinLabel('${escapeHtml(String(bin.bin_code)).replace(/'/g,"&#39;")}')">Print 4×6 Bin Label</button>
-        <button class="secondary" type="button" onclick="openAssignPartToBin('${escapeHtml(String(bin.bin_code)).replace(/'/g,"&#39;")}')">Fast Move / Placement Here</button>
+        <button class="secondary" type="button" onclick="openAssignPartToBin('${escapeHtml(String(bin.bin_code)).replace(/'/g,"&#39;")}')">Move Parts From This Bin</button>
       </div></details>
     </div>
     ${children.length?`<h3 style="margin:22px 0 10px">Sub-bins</h3><div class="inventory-results">${children.map(child=>`<button type="button" class="inventory-card" onclick="openBinDetail('${escapeHtml(child.bin_code)}')"><strong>${escapeHtml(child.bin_code)}</strong><div class="meta">${escapeHtml(inventoryBinDisplayName(child))} • ${itemsForBin(child).length} direct records • ${escapeHtml(binCartLocationLabel(child))}</div></button>`).join("")}</div>`:""}
@@ -672,16 +688,55 @@ function renderBinContents(){
     : '<div class="card"><strong>No individually tagged stock recorded directly in this bin.</strong><p class="small">This does not establish a physical count of zero. Review any sub-bins or count the contents.</p></div>';
 }
 
+function fastMoveShow(node,visible){
+  if(!node)return;
+  node.hidden=!visible;
+  node.classList.toggle("hidden",!visible);
+}
+function renderFastMoveStage(){
+  const item=currentBinAssignmentItem;
+  const source=fastMoveSourceBinId?findInventoryBin(fastMoveSourceBinId):null;
+  fastMoveShow(document.getElementById("assignPartPicker")||document.getElementById("assignPartSearch")?.closest(".card"),!item);
+  fastMoveShow(document.getElementById("assignPartMatches"),!item);
+  fastMoveShow(document.getElementById("assignPartDestination")||document.getElementById("assignPartSelected")?.closest(".card"),Boolean(item));
+  const title=document.getElementById("assignPartTitle");
+  if(title)title.textContent=item?`Move ${item.item_name||"Part"}`:source?`Move Parts From ${source.bin_code}`:"Move a Part";
+  const intro=document.getElementById("assignPartIntro");
+  if(intro)intro.textContent=item?"Choose where this part goes, then confirm how many to move.":source?`Choose a part currently recorded in ${source.bin_code}, then choose its destination.`:"Choose the part to move. Its destination is selected on the next step.";
+  const summary=document.getElementById("assignPartDestinationSummary");
+  if(summary)summary.textContent="Choose a destination before moving stock.";
+}
+function clearFastMoveState(){
+  fastMoveOpenGeneration++;
+  currentBinAssignmentItem=null;fastMoveSourceBinId=null;fastMovePartLocked=false;
+  binMoveUnconfirmed=false;
+  for(const id of ["assignPartSearch","assignPartQty","assignPartInitials"]){const node=document.getElementById(id);if(node)node.value="";}
+  for(const id of ["assignPartSelected","assignPartMatches"]){const node=document.getElementById(id);if(node)node.replaceChildren();}
+}
+function refreshFastMoveSummary(){
+  const node=document.getElementById("assignPartDestinationSummary");if(!node)return;
+  const category=document.getElementById("assignInventoryType").value;
+  const chassis=document.getElementById("assignChassis").value;
+  const cart=document.getElementById("assignPartCart").value;
+  const binValue=document.getElementById("assignBinSelect").value;
+  const bin=findInventoryBin(binValue);
+  if(!["Mobile","Backstock"].includes(category)||(category==="Mobile"&&(!chassis||cart==="__CHOOSE__"||binValue==="__CHOOSE__"))){
+    node.textContent="Choose a destination before moving stock.";return;
+  }
+  const placement=bin?`${bin.bin_code} — ${inventoryBinDisplayName(bin)}`:cart&&cart!=="__CHOOSE__"?"No assigned bin":"Unassigned bin";
+  node.textContent=`Destination: ${[category,category==="Mobile"?cart||"Unassigned cart":null,placement].filter(Boolean).join(" • ")}`;
+}
 function refreshFastMovePlacement(){
   const category=document.getElementById("assignInventoryType").value;
   const chassis=document.getElementById("assignChassis").value;
   const select=document.getElementById("assignPartCart");
   const previous=select.value;
-  select.innerHTML='<option value="">'+(category==="Backstock"?"Backstock":"Unassigned")+'</option>'+
-    (category==="Mobile"?inventoryCarts.filter(cart=>cart.platform===chassis).map(cart=>`<option value="${escapeHtml(cart.cart_code)}">${escapeHtml(cart.cart_code)}</option>`).join(""):"");
-  select.disabled=category!=="Mobile";
-  select.value=[...select.options].some(option=>option.value===previous)?previous:"";
-  refreshFastMoveBins();
+  const mobile=category==="Mobile";
+  select.innerHTML=mobile?'<option value="__CHOOSE__">Choose destination cart…</option><option value="">Unassigned cart</option>'+inventoryCarts.filter(cart=>cart.platform===chassis).map(cart=>`<option value="${escapeHtml(cart.cart_code)}">${escapeHtml(cart.cart_code)}</option>`).join(""):'<option value="">'+(category==="Backstock"?"Backstock":"Choose inventory type first")+'</option>';
+  select.disabled=!mobile;
+  select.value=mobile&&[...select.options].some(option=>option.value===previous)&&previous!==""?previous:mobile?"__CHOOSE__":"";
+  document.getElementById("assignChassis").disabled=!["Mobile","Backstock"].includes(category);
+  refreshFastMoveBins("__CHOOSE__");
 }
 function refreshFastMoveBins(selected=null){
   const category=document.getElementById("assignInventoryType").value;
@@ -689,22 +744,24 @@ function refreshFastMoveBins(selected=null){
   const cart=document.getElementById("assignPartCart").value;
   const select=document.getElementById("assignBinSelect");
   const previous=selected??select.value;
+  const choose=!["Mobile","Backstock"].includes(category)||(category==="Mobile"&&(!chassis||cart==="__CHOOSE__"));
   const bins=inventoryBins.filter(bin=>{
-    if(bin.status==="Archived")return false;
-    // A blank Backstock chassis can keep the source platform without a bin.
-    // Choosing a physical bin requires its chassis to be explicit too.
-    if(!chassis || bin.model!==chassis) return false;
-    if(isLooseInventoryBin(bin)) return true;
+    if(choose||bin.status==="Archived"||!chassis||bin.model!==chassis)return false;
+    if(isLooseInventoryBin(bin))return true;
     return category==="Backstock"?!bin.cart_location:binCartCode(bin)===cart;
   }).sort(compareInventoryBins);
-  select.innerHTML='<option value="">Unassigned bin</option>'+bins.map(bin=>`<option value="${escapeHtml(bin.id)}">${escapeHtml(bin.bin_code)} — ${escapeHtml(inventoryBinDisplayName(bin))}</option>`).join("");
-  select.value=bins.some(bin=>bin.id===previous)?previous:"";
+  select.innerHTML='<option value="__CHOOSE__">Choose destination bin…</option><option value="">No assigned bin</option>'+bins.map(bin=>`<option value="${escapeHtml(bin.id)}">${escapeHtml(bin.bin_code)} — ${escapeHtml(inventoryBinDisplayName(bin))}</option>`).join("");
+  select.disabled=choose;
+  // Selecting Backstock is itself an explicit shop destination. A shop bin is optional.
+  select.value=choose?"__CHOOSE__":previous!=="__CHOOSE__"&&[...select.options].some(option=>option.value===previous)?previous:category==="Backstock"?"":"__CHOOSE__";
+  refreshFastMoveSummary();
 }
 function refreshLooseCartAssignment(){
   const bin=findInventoryBin(document.getElementById("assignBinSelect").value);
-  if(bin && !isLooseInventoryBin(bin) && document.getElementById("assignInventoryType").value==="Mobile"){
+  if(bin&&!isLooseInventoryBin(bin)&&document.getElementById("assignInventoryType").value==="Mobile"){
     document.getElementById("assignPartCart").value=binCartCode(bin);
   }
+  refreshFastMoveSummary();
 }
 function populateFastMoveChassis(selected=""){
   const select=document.getElementById("assignChassis");
@@ -712,61 +769,62 @@ function populateFastMoveChassis(selected=""){
   select.innerHTML='<option value="">Choose chassis…</option>'+platforms.map(platform=>`<option value="${escapeHtml(platform)}">${escapeHtml(platform)}</option>`).join("");
   select.value=platforms.includes(selected)?selected:"";
 }
-async function openAssignPartToBin(binKey="",itemKey=""){
-  // Reload before a new move, including after an uncertain network response.
-  await loadInventory();
-  if(!inventoryBackendReady){
-    alert("Shared inventory is unavailable. Please retry when the connection is restored.");
-    return;
-  }
-  currentBinAssignmentItem=null;
-  binMoveUnconfirmed=false;
-  binMoveDestinationPreset=Boolean(binKey);
-  const bin=findInventoryBin(binKey);
-  document.getElementById("assignInventoryType").value="Mobile";
-  populateFastMoveChassis(bin?.model||"");
-  document.getElementById("assignPartCart").innerHTML='<option value="">Unassigned</option>';
+function resetFastMoveDestination(item=null){
+  const category=document.getElementById("assignInventoryType");
+  category.innerHTML='<option value="">Choose destination inventory…</option><option value="Mobile">Mobile</option><option value="Backstock">Backstock</option>';
+  category.value="";
+  populateFastMoveChassis(item?.platform||"");
+  document.getElementById("assignPartCart").innerHTML='<option value="__CHOOSE__">Choose destination cart…</option>';
   refreshFastMovePlacement();
-  if(bin){
-    document.getElementById("assignPartCart").value=binCartCode(bin);
-    refreshFastMoveBins(bin.id);
-  }
+  document.getElementById("assignPartInitials").value="";
+}
+async function openAssignPartToBin(binKey="",itemKey=""){
+  if(binAssignmentPending){alert("Wait for the current move to finish before starting another.");return;}
+  const generation=++fastMoveOpenGeneration;
+  const origin=document.querySelector(".screen.active")?.id;
+  // The bin is the SOURCE, never an implicit destination. Reload current stock
+  // before choosing a source or opening a part's destination picker.
+  await Promise.all([loadInventory(),inventoryBinsReady?Promise.resolve():loadInventoryBins(),inventoryCartsReady?Promise.resolve():loadInventoryCarts()]);
+  if(generation!==fastMoveOpenGeneration||typeof portalHasRole==="function"&&!portalHasRole('staff'))return;
+  if(origin&&document.querySelector(".screen.active")?.id!==origin)return;
+  if(!inventoryBackendReady||!inventoryBinsReady||!inventoryCartsReady){alert("Shared inventory and locations are unavailable. Please retry when the connection is restored.");return;}
+  const source=binKey?findInventoryBin(binKey):null;
+  if(binKey&&(!source||source.status==="Archived")){alert("That source bin is no longer available. Open an active bin before moving its contents.");return;}
+  currentBinAssignmentItem=null;binMoveUnconfirmed=false;fastMoveSourceBinId=source?.id||null;fastMovePartLocked=Boolean(itemKey);
   document.getElementById("assignPartSearch").value="";
-  document.getElementById("assignPartSelected").innerHTML='<p class="small">Choose an inventory record below.</p>';
+  document.getElementById("assignPartSelected").innerHTML='<p class="small">Choose a part to move.</p>';
   document.getElementById("assignPartQty").value="";
   document.getElementById("assignPartReorder").checked=false;
-  document.getElementById("assignPartInitials").value="";
-  renderAssignPartMatches();
+  resetFastMoveDestination();renderAssignPartMatches();renderFastMoveStage();
+  if(itemKey&&!selectPartForBin(itemKey)){alert("This part is no longer in the selected source. Refresh inventory before moving it.");return;}
   showScreen("binAssignPart");
-  if(itemKey) selectPartForBin(itemKey);
 }
 function renderAssignPartMatches(){
-  const wrap=document.getElementById("assignPartMatches");
-  if(!wrap) return;
+  const wrap=document.getElementById("assignPartMatches");if(!wrap)return;
   const q=(document.getElementById("assignPartSearch")?.value||"").trim().toLowerCase();
-  const rows=inventoryData.filter(item=>inventoryMatchesSearch(item,q)).slice(0,40);
-  wrap.innerHTML=rows.map(item=>`<button type="button" class="inventory-card" onclick="selectPartForBin('${escapeHtml(String(item.local_key)).replace(/'/g,"&#39;")}')">
+  const rows=inventoryData.filter(item=>item.status!=="Merged"&&(!fastMoveSourceBinId||String(item.inventory_bin_id||"")===String(fastMoveSourceBinId))&&inventoryMatchesSearch(item,q)).slice(0,40);
+  wrap.innerHTML=rows.length?rows.map(item=>`<button type="button" class="inventory-card" onclick="selectPartForBin('${escapeHtml(String(item.local_key)).replace(/'/g,"&#39;")}')">
     <strong>${escapeHtml(item.item_name||"Unnamed item")}</strong>
     <div class="meta"><span class="qty">Qty ${escapeHtml(inventoryQuantityLabel(item))}</span> • ${escapeHtml(inventoryStockCategoryLabel(item))} • ${escapeHtml(item.platform||"Unassigned")}</div>
     <div class="meta inventory-card-bin">📍 ${escapeHtml(inventoryItemLocationLabel(item))} • BIN <span class="label-mono">${escapeHtml(inventoryItemBinDisplayLabel(item))}</span></div>
-  </button>`).join("");
+  </button>`).join(""):'<div class="card"><strong>No matching parts.</strong><p class="small">'+(fastMoveSourceBinId?'Only parts currently recorded in this source bin are shown.':'Try another search or scan/open the part first.')+'</p></div>';
+}
+function clearFastMovePart(){
+  if(fastMovePartLocked||binAssignmentPending)return;
+  currentBinAssignmentItem=null;document.getElementById("assignPartQty").value="";document.getElementById("assignPartSelected").replaceChildren();
+  resetFastMoveDestination();renderAssignPartMatches();renderFastMoveStage();
+  document.getElementById("assignPartSearch").focus();
 }
 function selectPartForBin(key){
+  if(binAssignmentPending)return false;
   const item=findInventoryItem(key);
-  if(!item) return;
-  currentBinAssignmentItem=item;
-  if(!binMoveDestinationPreset){
-    document.getElementById("assignInventoryType").value=inventoryStockCategoryLabel(item);
-    populateFastMoveChassis(item.platform||"");
-    refreshFastMovePlacement();
-    const location=inventoryItemLocationLabel(item);
-    if([...document.getElementById("assignPartCart").options].some(option=>option.value===location)) document.getElementById("assignPartCart").value=location;
-    refreshFastMoveBins(item.inventory_bin_id||"");
-  }
-  document.getElementById("assignPartSelected").innerHTML=`<strong>${escapeHtml(item.item_name||"Unnamed item")}</strong><div class="meta">Qty ${escapeHtml(inventoryQuantityLabel(item))} • ${escapeHtml(item.platform||"Unassigned chassis")}</div><div class="meta inventory-card-bin">📍 ${escapeHtml(inventoryItemLocationLabel(item))} • BIN ${escapeHtml(inventoryItemBinDisplayLabel(item))}</div>`;
+  if(!item||item.status==="Merged"||(fastMoveSourceBinId&&String(item.inventory_bin_id||"")!==String(fastMoveSourceBinId)))return false;
+  currentBinAssignmentItem=item;resetFastMoveDestination(item);
+  document.getElementById("assignPartSelected").innerHTML=`<strong>${escapeHtml(item.item_name||"Unnamed item")}</strong><div class="meta">Available: ${escapeHtml(inventoryQuantityLabel(item))} • ${escapeHtml(item.platform||"Unassigned chassis")}</div><div class="meta inventory-card-bin">From: ${escapeHtml(inventoryItemLocationLabel(item))} • BIN ${escapeHtml(inventoryItemBinDisplayLabel(item))}</div>${fastMovePartLocked?'':'<button class="secondary" type="button" onclick="clearFastMovePart()">Choose a Different Part</button>'}`;
   document.getElementById("assignPartQty").value=item.quantity===null?"":Math.max(1,Number(item.quantity||1));
   document.getElementById("assignPartQty").max=Math.max(1,Number(item.quantity||1));
   document.getElementById("assignPartReorder").checked=Boolean(item.reorder_flag);
+  renderFastMoveStage();return true;
 }
 async function assignSelectedPartToBin(){
   if(binAssignmentPending) return;
@@ -780,8 +838,11 @@ async function assignSelectedPartToBin(){
   const chassis=document.getElementById("assignChassis").value;
   if(!["Mobile","Backstock"].includes(category)) return;
   if(category==="Mobile" && !chassis){alert("Choose the destination chassis for Mobile inventory.");return;}
-  const bin=findInventoryBin(document.getElementById("assignBinSelect").value);
+  const binValue=document.getElementById("assignBinSelect").value;
   const cart=category==="Mobile"?document.getElementById("assignPartCart").value:null;
+  if(binValue==="__CHOOSE__"||cart==="__CHOOSE__"){alert("Choose where the part goes. Select a destination cart and bin, or explicitly choose an unassigned location.");return;}
+  const bin=findInventoryBin(binValue);
+  if(binValue&&(!bin||bin.status==="Archived")){alert("That destination bin is no longer available. Choose an active bin.");return;}
   if(bin && chassis && bin.model!==chassis){alert("Choose a bin from the selected chassis.");return;}
   if(bin && !isLooseInventoryBin(bin) && category==="Mobile" && binCartCode(bin)!==(cart||"")){
     alert("Choose a bin on the selected cart.");return;
@@ -903,7 +964,7 @@ async function preparePartTag(){
       Object.assign(item,countPatch);
     }
     await ensurePartTagId(item,initials);
-    currentLabelPayload={type:"part",item};
+    currentLabelPayload={type:"part",item,copies:1};
     renderLabelPreview();
     showScreen("labelPrint");
   }catch(error){
@@ -912,14 +973,25 @@ async function preparePartTag(){
   }
 }
 
-async function openBinLabel(key=""){
+async function prepareSavedPartLabel(item,initials,historyMode="replace"){
+  if(!item?.id)throw new Error("Save the part before preparing its label.");
+  if(!portalHasRole("staff"))throw new Error("Sign in with Staff access to prepare the saved part label.");
+  const tagId=await ensurePartTagId(item,initials);
+  if(!tagId||!item.tag_id||!portalHasRole("staff"))throw new Error("The saved label identity could not be confirmed.");
+  currentInventoryItem=item;
+  currentLabelPayload={type:"part",item,copies:1};
+  renderLabelPreview();showScreen("labelPrint",{historyMode});
+  return item.tag_id;
+}
+
+async function openBinLabel(key="",historyMode="push"){
   if(!inventoryBinsReady) await loadInventoryBins();
   const bin=key?findInventoryBin(key):currentInventoryBin;
   if(!bin) return;
   currentInventoryBin=bin;
-  currentLabelPayload={type:"bin",bin};
+  currentLabelPayload={type:"bin",bin,copies:4};
   renderLabelPreview();
-  showScreen("labelPrint");
+  showScreen("labelPrint",{historyMode});
 }
 
 const CODE39_PATTERNS={
@@ -966,65 +1038,85 @@ function labelScanBlock(value){
 }
 
 const LABEL_MEDIA={
-  inch4x6:{name:"4×6 in",width:"4in",height:"6in",page:"otr-bin",small:false},
-  metric25x50:{name:"25×50 mm",width:"50mm",height:"25mm",page:"otr-small",small:true},
-  metric150x100:{name:"150×100 mm",width:"150mm",height:"100mm",page:"otr-metric",small:false}
+  inch2x1:{name:"2×1 in",width:"2in",height:"1in",width_mm:50.8,height_mm:25.4,page:"otr-part-inch",small:true},
+  inch4x6:{name:"4×6 in",width:"4in",height:"6in",width_mm:101.6,height_mm:152.4,page:"otr-bin",small:false},
+  metric25x50:{name:"25×50 mm",width:"50mm",height:"25mm",width_mm:50,height_mm:25,page:"otr-small",small:true},
+  metric150x100:{name:"150×100 mm",width:"150mm",height:"100mm",width_mm:150,height_mm:100,page:"otr-metric",small:false}
 };
 function labelMediaFor(payload){
   if(LABEL_MEDIA[payload.media_id]) return payload.media_id;
-  return payload.type==="bin"?"inch4x6":"metric25x50";
+  return payload.type==="bin"?"inch4x6":"inch2x1";
 }
 function changeLabelMedia(value){
   if(!currentLabelPayload || !LABEL_MEDIA[value]) return;
   currentLabelPayload.media_id=value;
+  currentLabelPayload.template=null;
   renderLabelPreview();
 }
 
-function partFaceHtml(item,large=false){
+function partFaceHtml(item,large=false,config={}){
   // Uppercase presentation only. Stored inventory/tag/source identity is untouched.
   const upper=value=>labelSafeText(value).toUpperCase();
   const code=item.tag_id||stablePartTagId(item);
   const bin=inventoryItemBinDisplayLabel(item);
-  const placement=`${inventoryItemLocationLabel(item)} • ${bin}`;
+  const location=inventoryItemLocationLabel(item);
+  const placement=location===bin?location:`${location} • ${bin}`;
   const name=upper(item.item_name||"Inventory Item");
-  const size=large?(name.length>50?"22pt":name.length>32?"26pt":"32pt"):(name.length>50?"7pt":name.length>32?"8pt":"9pt");
-  const compactQr=!large&&code.length>18;
+  const points=large?(name.length>50?22:name.length>32?26:32):(name.length>50?7:name.length>32?8:9);
+  const size=`${points*(config.font_scale||1)}pt`;
+  const compactQr=!large||code.length>24;
   let scan;
   if(compactQr){
     const qr=qrcode(0,'M');qr.addData(code);qr.make();
-    scan=`<div class="part-tag-qr" data-scan-value="${escapeHtml(code)}">${qr.createSvgTag({cellSize:1,margin:4,scalable:true})}<div class="label-scan-id">${escapeHtml(code.slice(-8))}</div></div>`;
+    scan=`<div class="part-tag-qr" data-scan-value="${escapeHtml(code)}">${qr.createSvgTag({cellSize:1,margin:4,scalable:true})}<div class="label-scan-id">${escapeHtml(large?code:code.slice(-8))}</div></div>`;
   }else scan=`<div class="label-scan-block">${code39Svg(code)}${code.length<=24?`<div class="label-scan-id">${escapeHtml(upper(code))}</div>`:""}</div>`;
   return `<div class="part-tag-face ${compactQr?'has-qr':''}" data-tag-id="${escapeHtml(code)}">
-    <div class="part-tag-brand">${item.workspace_draft?"DRAFT • OTR PART":"OTR PART"}</div>
+    <div class="part-tag-brand">${escapeHtml(config.heading|| (item.workspace_draft?"DRAFT • OTR PART":"OTR PART"))}</div>
     <div class="part-tag-name" style="font-size:${size}">${escapeHtml(name)}</div>
-    <div class="part-tag-location">${escapeHtml(upper(placement))}</div>
-    <div class="part-tag-quantity">QTY ${escapeHtml(upper(inventoryQuantityLabel(item)))}</div>
+    ${config.show_location===false?"":`<div class="part-tag-location">${escapeHtml(upper(placement))}</div>`}
+    <div class="part-tag-details">${escapeHtml([config.show_condition===false?"":upper(item.condition),config.show_part_number===false?"":upper(item.part_number),config.show_category?upper(item.category):""].filter(Boolean).join(" • "))}</div>
+    ${config.footer?`<div class="label-template-footer">${escapeHtml(upper(config.footer))}</div>`:""}
     ${scan}
   </div>`;
 }
 
-function binLabelHtml(bin){
+function binLabelHtml(bin,config={}){
   const code=bin.bin_code;
   return `<div class="bin-label-sheet">
-    <div class="bin-label-brand">OPEN THROTTLE RACING</div>
+    <div class="bin-label-brand">${escapeHtml(config.heading||"OPEN THROTTLE RACING")}</div>
     <div class="bin-label-id">${escapeHtml(bin.bin_code)}</div>
     <div class="bin-label-class">${escapeHtml(bin.make)} • ${escapeHtml(bin.model)}</div>
     <div class="bin-label-system">${escapeHtml(bin.name||bin.system)}${!bin.name&&bin.subsystem?` / ${escapeHtml(bin.subsystem)}`:""}</div>
-    <div class="bin-label-location">${escapeHtml(binCartLocationLabel(bin))}</div>
+    ${config.show_location===false?"":`<div class="bin-label-location">${escapeHtml(binCartLocationLabel(bin))}</div>`}
     ${bin.description?`<div class="bin-label-note">${escapeHtml(bin.description)}</div>`:""}
+    ${config.footer?`<div class="label-template-footer">${escapeHtml(config.footer)}</div>`:""}
     ${labelScanBlock(code)}
   </div>`;
 }
 
+function labelCopyCount(payload=currentLabelPayload){
+  const number=Number(payload?.copies??(payload?.type==="bin"?4:1));
+  return Number.isInteger(number)&&number>=1&&number<=20?number:payload?.type==="bin"?4:1;
+}
+function changeLabelCopies(value){
+  if(!currentLabelPayload)return;
+  const number=Number(value);
+  if(!Number.isInteger(number)||number<1||number>20){
+    alert("Choose 1 to 20 label copies.");renderLabelPreview();return;
+  }
+  currentLabelPayload.copies=number;renderLabelPreview();
+}
 function renderLabelPreview(){
   const wrap=document.getElementById("labelPrintCanvas");
   const note=document.getElementById("labelPrintNote");
   const button=document.getElementById("labelPrintButton");
   const select=document.getElementById("labelMediaSelect");
-  if(!wrap||!currentLabelPayload) return;
+  if(!wrap||!currentLabelPayload)return;
+  if(typeof configureLabelPayloadTemplate==="function")configureLabelPayloadTemplate(currentLabelPayload);
   const part=currentLabelPayload.type==="part";
-  const mediaId=labelMediaFor(currentLabelPayload);
-  const media=LABEL_MEDIA[mediaId];
+  const mediaId=labelMediaFor(currentLabelPayload),media=LABEL_MEDIA[mediaId];
+  const config=currentLabelPayload.template?.config||{};
+  const copies=labelCopyCount();currentLabelPayload.copies=copies;
   currentLabelPayload.media_id=mediaId;
   document.body.dataset.labelMedia=mediaId;
   document.body.style.setProperty("--label-width",media.width);
@@ -1034,16 +1126,22 @@ function renderLabelPreview(){
   wrap.classList.toggle("small-label-canvas",media.small);
   wrap.classList.toggle("large-label-canvas",!media.small);
   wrap.classList.toggle("metric-label-canvas",mediaId==="metric150x100");
+  wrap.style.setProperty("--label-font-scale",String(config.font_scale||1));
+  wrap.style.setProperty("--label-margin",`${config.margin_mm||1.5}mm`);
+  const sizeStyle=document.getElementById("labelDynamicPageSize")||Object.assign(document.createElement("style"),{id:"labelDynamicPageSize"});
+  sizeStyle.textContent=`@page otr-label-output{size:${media.width} ${media.height};margin:0}@media print{body[data-label-media]{page:otr-label-output}}`;
+  if(!sizeStyle.parentNode)document.head.appendChild(sizeStyle);
   if(select){
-    select.innerHTML=Object.entries(LABEL_MEDIA).map(([id,profile])=>`<option value="${id}">${profile.name}${id==="metric25x50"?" — 50 mm wide × 25 mm high":""}</option>`).join("");
+    select.innerHTML=Object.entries(LABEL_MEDIA).map(([id,profile])=>`<option value="${id}">${escapeHtml(profile.name)}${id==="metric25x50"?" — 50 mm wide × 25 mm high":""}</option>`).join("");
     select.value=mediaId;
   }
-  wrap.innerHTML=part?partFaceHtml(currentLabelPayload.item,!media.small):binLabelHtml(currentLabelPayload.bin);
-  if(note) note.textContent=`${media.name} ${part?"part":"bin"} label • ${media.width} wide × ${media.height} high`;
-  if(button) button.textContent=`Print ${media.name} Label`;
+  const face=part?partFaceHtml(currentLabelPayload.item,!media.small,config):binLabelHtml(currentLabelPayload.bin,config);
+  wrap.innerHTML=Array.from({length:copies},(_,index)=>`<div class="label-copy" data-copy-index="${index+1}">${face}</div>`).join("");
+  if(note)note.textContent=`${copies} ${media.name} ${part?"part":"bin"} label${copies===1?"":"s"} • Print at 100% / actual size`;
+  if(button)button.textContent=`Print ${copies} ${media.name} Label${copies===1?"":"s"}`;
+  if(typeof renderLabelPrintControls==="function")renderLabelPrintControls();
 }
-
 function printCurrentLabel(){
-  if(!currentLabelPayload) return;
-  window.print();
+  if(!currentLabelPayload)return;
+  renderLabelPreview();window.print();
 }
